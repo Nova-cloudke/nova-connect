@@ -1076,90 +1076,99 @@ document
 
 async function checkPaymentStatus() {
 
-if(!currentPurchaseId || isCheckingPayment) return;
+  if (!currentPurchaseId || isCheckingPayment) return;
 
-isCheckingPayment = true;
+  isCheckingPayment = true;
 
-const button = document.getElementById("checkPaymentButton");
-button.disabled = true;
-button.textContent = "Checking...";
+  const button = document.getElementById("checkPaymentButton");
+  button.disabled = true;
+  button.textContent = "Checking...";
 
-try {
+  try {
 
-const data = await backendRequest(
-"/api/payments/" + encodeURIComponent(currentPurchaseId)
-);
+    const data = await backendRequest(
+      "/api/payments/" + encodeURIComponent(currentPurchaseId)
+    );
 
-const purchase = data.purchase || data.data?.purchase || data.data || data;
+    const purchase =
+      data.purchase ||
+      data.data?.purchase ||
+      data.data ||
+      data;
 
-const status = String(
-purchase.status ||
-purchase.payment_status ||
-data.status ||
-"pending"
-).toLowerCase();
+    const status = String(
+      purchase.status ||
+      purchase.payment_status ||
+      data.status ||
+      "pending"
+    ).toLowerCase();
 
-document.getElementById("purchaseStatus").textContent = status;
+    document.getElementById("purchaseStatus").textContent = status;
 
-document.getElementById("purchaseReceipt").textContent =
-purchase.mpesa_receipt_number ||
-purchase.receipt_number ||
-"Not received";
+    document.getElementById("purchaseReceipt").textContent =
+      purchase.mpesa_receipt_number ||
+      purchase.receipt_number ||
+      "Not received";
 
-if(status === "paid") {
+    if (status === "paid") {
 
-document.getElementById("paymentStatusHeading").textContent =
-"Payment confirmed";
+      document.getElementById("paymentStatusHeading").textContent =
+        "Payment confirmed";
 
-showMessage(
-"purchaseMessage",
-"Your M-Pesa payment has been confirmed. Your purchase is recorded. Internet service activation is a separate step.",
-"success"
-);
+      showMessage(
+        "purchaseMessage",
+        "Your M-Pesa payment has been confirmed. Nova is submitting your internet service request.",
+        "success"
+      );
 
-} else if(status === "failed") {
+      await requestProviderService(currentPurchaseId);
 
-document.getElementById("paymentStatusHeading").textContent =
-"Payment unsuccessful";
+    } else if (status === "failed") {
 
-showMessage(
-"purchaseMessage",
-purchase.result_description ||
-purchase.resultDescription ||
-"The payment was not completed. Contact support if money was deducted.",
-"error"
-);
+      document.getElementById("paymentStatusHeading").textContent =
+        "Payment unsuccessful";
 
-} else {
+      showMessage(
+        "purchaseMessage",
+        purchase.result_description ||
+        purchase.resultDescription ||
+        "The payment was not completed. Contact support if money was deducted.",
+        "error"
+      );
 
-document.getElementById("paymentStatusHeading").textContent =
-"M-Pesa payment";
+    } else {
 
-showMessage(
-"purchaseMessage",
-"Payment is still pending. Check your phone and complete the M-Pesa prompt if it is waiting for your confirmation.",
-"success"
-);
-}
+      document.getElementById("paymentStatusHeading").textContent =
+        "M-Pesa payment";
 
-} catch(error) {
+      showMessage(
+        "purchaseMessage",
+        "Payment is still pending. Check your phone and complete the M-Pesa prompt if it is waiting for your confirmation.",
+        "success"
+      );
 
-console.error("Payment status error:",error);
+    }
 
-showMessage(
-"purchaseMessage",
-"We could not retrieve the latest payment status. You can try checking again.",
-"error"
-);
+  } catch (error) {
 
-} finally {
+    console.error("Payment status error:", error);
 
-isCheckingPayment = false;
-button.disabled = false;
-button.textContent = "Check payment status";
-}
+    showMessage(
+      "purchaseMessage",
+      "We could not retrieve the latest payment status. You can try checking again.",
+      "error"
+    );
 
-}
+  } finally {
+
+    isCheckingPayment = false;
+    button.disabled = false;
+    button.textContent = "Check payment status";
+
+  }
+
+  }
+
 
 document.getElementById("checkPaymentButton").addEventListener(
 "click",
