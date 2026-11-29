@@ -970,7 +970,106 @@ button.textContent = "Pay with M-Pesa";
 
 });
 
+// =====================================
+// PROVIDER SERVICE REQUEST
+// =====================================
 
+function displayProviderService(data) {
+  const service =
+    data.provider_service ||
+    data.providerService ||
+    data.service ||
+    data.data?.service ||
+    data.data?.provider_service ||
+    data.data ||
+    {};
+
+  const status =
+    service.status ||
+    service.service_status ||
+    (data.success ? "request_received" : "not_started");
+
+  const mode = service.mode || service.connection_mode || "simulation";
+
+  const internetActive =
+    service.internet_access === true &&
+    service.provider_confirmed === true &&
+    service.activation_allowed === true;
+
+  document.getElementById("providerServiceProvider").textContent =
+    service.provider_name || service.name || "Safaricom";
+
+  document.getElementById("providerServiceStatus").textContent = status;
+  document.getElementById("providerServiceMode").textContent = mode;
+
+  document.getElementById("providerInternetAccess").textContent =
+    internetActive ? "Provider-confirmed" : "Not active";
+
+  document.getElementById("providerServiceMessage").textContent =
+    service.message ||
+    data.message ||
+    "The request was recorded. Simulation mode does not connect the device to the internet.";
+
+  providerServiceForPurchase = currentPurchaseId;
+}
+
+async function requestProviderService(purchaseId) {
+  if (!purchaseId || isRequestingProviderService) return;
+  if (providerServiceForPurchase === purchaseId) return;
+
+  isRequestingProviderService = true;
+
+  const button = document.getElementById("retryProviderServiceButton");
+  button.disabled = true;
+  button.textContent = "Submitting request...";
+
+  try {
+    const data = await backendRequest("/api/provider-services", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        purchase_id: Number(purchaseId),
+        provider_id: "safaricom"
+      })
+    });
+
+    if (data.success !== true) {
+      throw new Error(
+        data.message || data.error || "Provider request was not accepted."
+      );
+    }
+
+    displayProviderService(data);
+
+  } catch (error) {
+    console.error("Provider service request error:", error);
+
+    document.getElementById("providerServiceStatus").textContent =
+      "Request failed";
+
+    document.getElementById("providerInternetAccess").textContent =
+      "Not active";
+
+    document.getElementById("providerServiceMessage").textContent =
+      "Payment is confirmed, but the provider request failed: " +
+      (error.message || "Please retry.");
+
+    providerServiceForPurchase = null;
+
+  } finally {
+    isRequestingProviderService = false;
+    button.disabled = false;
+    button.textContent = "Retry service request";
+  }
+}
+
+document
+  .getElementById("retryProviderServiceButton")
+  .addEventListener("click", () => {
+    if (currentPurchaseId) {
+      requestProviderService(currentPurchaseId);
+    }
+  });
 // =====================================
 // 20. CHECK PAYMENT STATUS
 // =====================================
