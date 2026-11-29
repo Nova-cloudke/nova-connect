@@ -220,7 +220,19 @@ Recover latest payment
 <p>Payment status: <strong id="purchaseStatus">Pending</strong></p><br>
 <p>M-Pesa receipt: <strong id="purchaseReceipt">Not received</strong></p>
 </div>
-
+<div class="summary" id="providerServicePanel">
+  <strong>Internet service status</strong><br><br>
+  Provider: <strong id="providerServiceProvider">Safaricom</strong><br>
+  Request status: <strong id="providerServiceStatus">Not requested</strong><br>
+  Connection mode: <strong id="providerServiceMode">Not started</strong><br>
+  Internet access: <strong id="providerInternetAccess">Not active</strong>
+  <p class="info" id="providerServiceMessage">
+    Nova will submit a provider request after payment confirmation.
+  </p>
+  <button class="secondary" id="retryProviderServiceButton" type="button">
+    Retry service request
+  </button>
+  </div>
 <div id="purchaseMessage" class="message show">
 Check your phone for the M-Pesa payment prompt.
 </div>
