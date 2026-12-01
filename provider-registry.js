@@ -1,153 +1,40 @@
 
-/**
- * NOVA CONNECT
- * Multi-Network Provider Registry v2.1
- *
- * Registry only. No real network connections or activations.
- */
+const assert = require("assert");
+const registry = require("./provider-registry");
 
-const providers = [
-  {
-    id: "safaricom",
-    name: "Safaricom",
-    providerType: "mobile_operator",
-    technology: "Mobile Network",
-    networkType: "Terrestrial Cellular",
-    integration: {
-      apiAvailable: "unverified",
-      activationMethod: "unconfirmed",
-      authentication: "unconfirmed"
-    },
-    coverage: { kenya: "not_assessed" },
-    partnership: "not_established",
-    regulatory: "verification_required"
-  },
-  {
-    id: "airtel",
-    name: "Airtel",
-    providerType: "mobile_operator",
-    technology: "Mobile Network",
-    networkType: "Terrestrial Cellular",
-    integration: {
-      apiAvailable: "unverified",
-      activationMethod: "unconfirmed",
-      authentication: "unconfirmed"
-    },
-    coverage: { kenya: "not_assessed" },
-    partnership: "not_established",
-    regulatory: "verification_required"
-  },
-  {
-    id: "wiiline",
-    name: "B2B Wiiline",
-    providerType: "mvna_esim",
-    technology: "eSIM",
-    networkType: "Partner Mobile Networks",
-    integration: {
-      apiAvailable: "documented",
-      authentication: "sandbox_credentials_required",
-      activationMethod: "documented",
-      sandbox: "pending_credentials",
-      liveAccess: "not_verified"
-    },
-    capabilities: {
-      planDiscovery: "documented",
-      esimProvisioning: "documented",
-      esimStatus: "documented",
-      usageMonitoring: "documented",
-      webhooks: "documented",
-      suspension: "unverified",
-      timeBasedExpiry: "unverified"
-    },
-    compatibility: {
-      existingPhysicalSim: "not_supported_by_esim",
-      esimRequired: true,
-      compatibleDeviceRequired: true
-    },
-    coverage: { kenya: "unverified" },
-    partnership: "not_established",
-    regulatory: "verification_required",
-    mode: "sandbox"
-  },
-  {
-    id: "ast-spacemobile",
-    name: "AST SpaceMobile",
-    providerType: "satellite_d2d",
-    technology: "Direct-to-Device",
-    networkType: "Satellite Cellular",
-    integration: {
-      apiAvailable: "unverified",
-      activationMethod: "unconfirmed",
-      authentication: "unconfirmed"
-    },
-    compatibility: {
-      existingSim: "requires_operator_confirmation",
-      deviceRequirements: "provider_confirmation_required"
-    },
-    coverage: {
-      kenya: "unconfirmed",
-      global: "unconfirmed"
-    },
-    partnership: "not_established",
-    regulatory: "verification_required"
-  },
-  {
-    id: "starlink-direct-to-cell",
-    name: "Starlink Direct to Cell",
-    providerType: "satellite_d2d",
-    technology: "Direct-to-Device",
-    networkType: "Satellite Cellular",
-    integration: {
-      apiAvailable: "unverified",
-      activationMethod: "unconfirmed",
-      authentication: "unconfirmed"
-    },
-    compatibility: {
-      existingSim: "requires_operator_confirmation",
-      deviceRequirements: "provider_confirmation_required"
-    },
-    coverage: {
-      kenya: "unconfirmed",
-      global: "unconfirmed"
-    },
-    partnership: "not_established",
-    regulatory: "verification_required"
-  }
-];
+console.log("Testing Nova Provider Registry...");
 
-function getAllProviders() {
-  return providers;
-}
+assert.strictEqual(registry.getProviderCount(), 5);
 
-function getProvider(providerId) {
-  return providers.find(
-    provider => provider.id === providerId
-  ) || null;
-}
+assert.ok(registry.getProvider("safaricom"));
+assert.ok(registry.getProvider("airtel"));
+assert.ok(registry.getProvider("ast-spacemobile"));
+assert.ok(registry.getProvider("starlink-direct-to-cell"));
 
-function getProvidersByTechnology(technology) {
-  return providers.filter(
-    provider =>
-      provider.technology.toLowerCase() ===
-      technology.toLowerCase()
-  );
-}
+const wiiline = registry.getProvider("wiiline");
 
-function getProvidersByType(providerType) {
-  return providers.filter(
-    provider => provider.providerType === providerType
-  );
-}
+assert.ok(wiiline);
+assert.strictEqual(wiiline.name, "B2B Wiiline");
+assert.strictEqual(wiiline.providerType, "mvna_esim");
+assert.strictEqual(wiiline.technology, "eSIM");
+assert.strictEqual(wiiline.mode, "sandbox");
 
-function getProviderCount() {
-  return providers.length;
-}
+assert.strictEqual(
+  registry.getProvidersByType("mobile_operator").length,
+  2
+);
 
-module.exports = {
-  getAllProviders,
-  getProvider,
-  getProvidersByTechnology,
-  getProvidersByType,
-  getProviderCount
-};
+assert.strictEqual(
+  registry.getProvidersByType("satellite_d2d").length,
+  2
+);
+
+assert.strictEqual(
+  registry.getProvidersByType("mvna_esim").length,
+  1
+);
+
+assert.strictEqual(registry.getProvider("unknown"), null);
+
+console.log("All provider registry tests passed.");
   
