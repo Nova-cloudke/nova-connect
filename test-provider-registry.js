@@ -4,7 +4,7 @@ const registry = require("./provider-registry");
 
 console.log("Testing Nova Provider Registry...");
 
-assert.strictEqual(registry.getProviderCount(), 4);
+assert.strictEqual(registry.getProviderCount(), 5);
 
 assert.ok(registry.getProvider("safaricom"));
 assert.ok(registry.getProvider("airtel"));
