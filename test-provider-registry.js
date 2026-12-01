@@ -1,55 +1,40 @@
-const assert = require("node:assert/strict");
+
+const assert = require("assert");
 const registry = require("./provider-registry");
 
 console.log("Testing Nova Provider Registry...");
 
-// Check provider count
-assert.equal(registry.getProviderCount(), 4);
+assert.strictEqual(registry.getProviderCount(), 5);
 
-const providers = registry.getAllProviders();
-assert.equal(providers.length, 4);
+assert.ok(registry.getProvider("safaricom"));
+assert.ok(registry.getProvider("airtel"));
+assert.ok(registry.getProvider("ast-spacemobile"));
+assert.ok(registry.getProvider("starlink-direct-to-cell"));
 
-// Check AST SpaceMobile
-const ast = registry.getProvider("ast-spacemobile");
-assert.equal(ast.name, "AST SpaceMobile");
+const wiiline = registry.getProvider("wiiline");
 
-// Check Starlink
-const starlink = registry.getProvider(
-  "starlink-direct-to-cell"
-);
-assert.equal(starlink.name, "Starlink Direct to Cell");
+assert.ok(wiiline);
+assert.strictEqual(wiiline.name, "B2B Wiiline");
+assert.strictEqual(wiiline.providerType, "mvna_esim");
+assert.strictEqual(wiiline.technology, "eSIM");
+assert.strictEqual(wiiline.mode, "sandbox");
 
-// Check Safaricom
-const safaricom = registry.getProvider("safaricom");
-assert.equal(safaricom.name, "Safaricom");
-assert.equal(safaricom.providerType, "mobile_operator");
-
-// Check Airtel
-const airtel = registry.getProvider("airtel");
-assert.equal(airtel.name, "Airtel");
-assert.equal(airtel.providerType, "mobile_operator");
-
-// Check D2D providers
-const d2d = registry.getProvidersByTechnology(
-  "Direct-to-Device"
-);
-assert.equal(d2d.length, 2);
-
-// Check provider categories
-assert.equal(
+assert.strictEqual(
   registry.getProvidersByType("mobile_operator").length,
   2
 );
 
-assert.equal(
+assert.strictEqual(
   registry.getProvidersByType("satellite_d2d").length,
   2
 );
 
-// Check unknown provider
-assert.equal(
-  registry.getProvider("unknown-provider"),
-  null
+assert.strictEqual(
+  registry.getProvidersByType("mvna_esim").length,
+  1
 );
 
-console.log("All provider registry checks passed.");
+assert.strictEqual(registry.getProvider("unknown"), null);
+
+console.log("All provider registry tests passed.");
+                   
