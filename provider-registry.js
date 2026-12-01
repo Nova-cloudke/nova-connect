@@ -1,8 +1,10 @@
+
 /**
  * NOVA CONNECT
- * Multi-Network Provider Registry v2.0
+ * Multi-Network Provider Registry v2.1
  *
- * Registry only. No real network connections or activations.
+ * Registry only.
+ * No real network connections or activations.
  */
 
 const providers = [
@@ -40,6 +42,47 @@ const providers = [
     },
     partnership: "not_established",
     regulatory: "verification_required"
+  },
+
+  {
+    id: "wiiline",
+    name: "B2B Wiiline",
+    providerType: "mvna_esim",
+    technology: "eSIM",
+    networkType: "Partner Mobile Networks",
+
+    integration: {
+      apiAvailable: "documented",
+      authentication: "sandbox_credentials_required",
+      activationMethod: "documented",
+      sandbox: "pending_credentials",
+      liveAccess: "not_verified"
+    },
+
+    capabilities: {
+      planDiscovery: "documented",
+      esimProvisioning: "documented",
+      esimStatus: "documented",
+      usageMonitoring: "documented",
+      webhooks: "documented",
+      suspension: "unverified",
+      timeBasedExpiry: "unverified"
+    },
+
+    compatibility: {
+      existingPhysicalSim: "not_supported_by_esim",
+      esimRequired: true,
+      compatibleDeviceRequired: true
+    },
+
+    coverage: {
+      kenya: "unverified"
+    },
+
+    partnership: "not_established",
+    regulatory: "verification_required",
+
+    mode: "sandbox"
   },
 
   {
@@ -124,3 +167,4 @@ module.exports = {
   getProvidersByType,
   getProviderCount
 };
+      
