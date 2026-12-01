@@ -5,7 +5,7 @@ console.log("Testing Provider Selection Engine...");
 
 // 1. Compare all registered providers
 const providers = selector.compareProviders();
-assert.equal(providers.length, 4);
+assert.equal(providers.length, 5);
 
 // 2. AST SpaceMobile
 const ast = selector.evaluateProvider("ast-spacemobile");
