@@ -1,23 +1,61 @@
-const assert = require("node:assert/strict");
-const readiness = require("./provider-readiness");
+const registry = require("./provider-registry");
+const capabilities = require("./provider-capabilities");
 
-console.log("Testing Provider Connection Readiness...");
+const requiredCapabilities = [
+  "kenyaCoverage",
+  "compatiblePhoneList",
+  "publicIntegrationAPI",
+  "automaticActivation",
+  "subscriberProvisioning",
+  "usageTrackingAPI",
+  "commercialPartnership",
+  "kenyaRegulatoryApproval",
+  "wholesalePricing"
+];
 
-const providers = readiness.assessAllProviders();
+function assessProvider(providerId) {
+  const provider = registry.getProvider(providerId);
+  const details = capabilities.getCapabilities(providerId);
 
-assert.equal(providers.length, 5);
+  if (!provider || !details) {
+    return null;
+  }
 
-assert.ok(readiness.assessProvider("safaricom"));
-assert.ok(readiness.assessProvider("airtel"));
-assert.ok(readiness.assessProvider("wiiline"));
-assert.ok(readiness.assessProvider("ast-spacemobile"));
-assert.ok(readiness.assessProvider("starlink-direct-to-cell"));
+  const checks = requiredCapabilities.map(name => ({
+    name,
+    status: details.capabilities[name] || "unknown"
+  }));
 
-for (const provider of providers) {
-  assert.equal(provider.connectionReady, false);
-  assert.equal(provider.decision, "not_ready");
+  const confirmed = checks.filter(
+    item => item.status === "confirmed" ||
+            item.status === "documented"
+  ).length;
+
+  const outstanding = checks.filter(
+    item => item.status !== "confirmed" &&
+            item.status !== "documented"
+  );
+
+  return {
+    providerId,
+    providerName: provider.name,
+    totalRequirements: checks.length,
+    confirmedRequirements: confirmed,
+    outstandingRequirements: outstanding,
+    connectionReady: outstanding.length === 0,
+    decision: outstanding.length === 0
+      ? "ready_for_integration_review"
+      : "not_ready"
+  };
 }
 
-assert.equal(readiness.assessProvider("unknown-provider"), null);
+function assessAllProviders() {
+  return registry.getAllProviders().map(
+    provider => assessProvider(provider.id)
+  );
+}
 
-console.log("All provider readiness tests passed.");
+module.exports = {
+  assessProvider,
+  assessAllProviders
+};
