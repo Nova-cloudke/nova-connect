@@ -1,16 +1,20 @@
 
 /**
  * NOVA CONNECT
- * Multi-Network Provider Registry v2.1
+ * Network Provider Registry
  *
- * Registry only.
- * No real network connections or activations.
+ * Active providers:
+ * 1. Safaricom - Primary
+ * 2. Airtel - Backup
+ *
+ * Registry only. No live network activation.
  */
 
 const providers = [
   {
     id: "safaricom",
     name: "Safaricom",
+    role: "primary",
     providerType: "mobile_operator",
     technology: "Mobile Network",
     networkType: "Terrestrial Cellular",
@@ -19,13 +23,16 @@ const providers = [
       activationMethod: "unconfirmed",
       authentication: "unconfirmed"
     },
-    coverage: { kenya: "not_assessed" },
+    coverage: {
+      kenya: "not_assessed"
+    },
     partnership: "not_established",
     regulatory: "verification_required"
   },
   {
     id: "airtel",
     name: "Airtel",
+    role: "backup",
     providerType: "mobile_operator",
     technology: "Mobile Network",
     networkType: "Terrestrial Cellular",
@@ -34,82 +41,8 @@ const providers = [
       activationMethod: "unconfirmed",
       authentication: "unconfirmed"
     },
-    coverage: { kenya: "not_assessed" },
-    partnership: "not_established",
-    regulatory: "verification_required"
-  },
-  {
-    id: "wiiline",
-    name: "B2B Wiiline",
-    providerType: "mvna_esim",
-    technology: "eSIM",
-    networkType: "Partner Mobile Networks",
-    integration: {
-      apiAvailable: "documented",
-      authentication: "sandbox_credentials_required",
-      activationMethod: "documented",
-      sandbox: "pending_credentials",
-      liveAccess: "not_verified"
-    },
-    capabilities: {
-      planDiscovery: "documented",
-      esimProvisioning: "documented",
-      esimStatus: "documented",
-      usageMonitoring: "documented",
-      webhooks: "documented",
-      suspension: "unverified",
-      timeBasedExpiry: "unverified"
-    },
-    compatibility: {
-      existingPhysicalSim: "not_supported_by_esim",
-      esimRequired: true,
-      compatibleDeviceRequired: true
-    },
-    coverage: { kenya: "unverified" },
-    partnership: "not_established",
-    regulatory: "verification_required",
-    mode: "sandbox"
-  },
-  {
-    id: "ast-spacemobile",
-    name: "AST SpaceMobile",
-    providerType: "satellite_d2d",
-    technology: "Direct-to-Device",
-    networkType: "Satellite Cellular",
-    integration: {
-      apiAvailable: "unverified",
-      activationMethod: "unconfirmed",
-      authentication: "unconfirmed"
-    },
-    compatibility: {
-      existingSim: "requires_operator_confirmation",
-      deviceRequirements: "provider_confirmation_required"
-    },
     coverage: {
-      kenya: "unconfirmed",
-      global: "unconfirmed"
-    },
-    partnership: "not_established",
-    regulatory: "verification_required"
-  },
-  {
-    id: "starlink-direct-to-cell",
-    name: "Starlink Direct to Cell",
-    providerType: "satellite_d2d",
-    technology: "Direct-to-Device",
-    networkType: "Satellite Cellular",
-    integration: {
-      apiAvailable: "unverified",
-      activationMethod: "unconfirmed",
-      authentication: "unconfirmed"
-    },
-    compatibility: {
-      existingSim: "requires_operator_confirmation",
-      deviceRequirements: "provider_confirmation_required"
-    },
-    coverage: {
-      kenya: "unconfirmed",
-      global: "unconfirmed"
+      kenya: "not_assessed"
     },
     partnership: "not_established",
     regulatory: "verification_required"
@@ -151,4 +84,3 @@ module.exports = {
   getProvidersByType,
   getProviderCount
 };
-    
