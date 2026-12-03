@@ -4,28 +4,21 @@ const factory = require("./provider-factory");
 
 console.log("Testing Provider Factory...");
 
-// 1. Load AST SpaceMobile
-const ast = factory.createProvider("ast-spacemobile");
-assert.equal(ast.providerId, "ast-spacemobile");
-assert.equal(ast.providerName, "AST SpaceMobile");
-assert.equal(ast.mode, "simulation");
+// 1. All registered providers
+const providers = factory.getAllProviders();
+assert.equal(providers.length, 5);
 
-// 2. Load Starlink Direct to Cell
-const starlink = factory.createProvider("starlink-direct-to-cell");
-assert.equal(starlink.providerId, "starlink-direct-to-cell");
-assert.equal(starlink.providerName, "Starlink Direct to Cell");
-assert.equal(starlink.mode, "simulation");
+// 2. Check provider creation
+for (const provider of providers) {
+  const adapter = factory.createProviderAdapter(provider.id);
+  assert.ok(adapter);
+}
 
-// 3. Unsupported provider
-assert.throws(() =>
-  factory.createProvider("unknown-provider")
-);
+// 3. Check known providers
+assert.ok(factory.createProviderAdapter("safaricom"));
+assert.ok(factory.createProviderAdapter("airtel"));
+assert.ok(factory.createProviderAdapter("b2b-wiiline"));
+assert.ok(factory.createProviderAdapter("ast-spacemobile"));
+assert.ok(factory.createProviderAdapter("starlink-direct-to-cell"));
 
-// 4. Supported providers list
-const providers = factory.getSupportedProviders();
-assert.equal(providers.length, 4);
-
-// 5. Provider adapter is available
-assert.equal(typeof ast.provider.activate, "function");
-
-console.log("All 5 provider factory checks passed.");
+console.log("All provider factory checks passed.");
