@@ -5,7 +5,7 @@ console.log("Testing Provider Connection Readiness...");
 
 // 1. Assess all registered providers
 const all = readiness.assessAllProviders();
-assert.equal(all.length, 4);
+assert.equal(all.length, 5);
 
 // 2. AST SpaceMobile
 const ast = readiness.assessProvider("ast-spacemobile");
