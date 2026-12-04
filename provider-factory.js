@@ -12,7 +12,8 @@ function createProvider(providerId) {
 
   const supportedTypes = [
     "mobile_operator",
-    "satellite_d2d"
+    "satellite_d2d",
+    "mvna_esim"
   ];
 
   if (!supportedTypes.includes(providerInfo.providerType)) {
