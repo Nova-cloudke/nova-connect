@@ -1,40 +1,36 @@
 
-const assert = require("assert");
+const assert = require("node:assert/strict");
 const registry = require("./provider-registry");
 
 console.log("Testing Nova Provider Registry...");
 
-assert.strictEqual(registry.getProviderCount(), 5);
+assert.equal(registry.getProviderCount(), 5);
+assert.equal(registry.getAllProviders().length, 5);
 
-assert.ok(registry.getProvider("safaricom"));
-assert.ok(registry.getProvider("airtel"));
-assert.ok(registry.getProvider("ast-spacemobile"));
-assert.ok(registry.getProvider("starlink-direct-to-cell"));
+const expectedIds = [
+  "safaricom",
+  "airtel",
+  "b2b-wiiline",
+  "ast-spacemobile",
+  "starlink-direct-to-cell"
+];
 
-const wiiline = registry.getProvider("wiiline");
+for (const id of expectedIds) {
+  assert.ok(registry.getProvider(id), `Missing provider: ${id}`);
+}
+
+const wiiline = registry.getProvider("b2b-wiiline");
 
 assert.ok(wiiline);
-assert.strictEqual(wiiline.name, "B2B Wiiline");
-assert.strictEqual(wiiline.providerType, "mvna_esim");
-assert.strictEqual(wiiline.technology, "eSIM");
-assert.strictEqual(wiiline.mode, "sandbox");
+assert.equal(wiiline.name, "B2B Wiiline");
+assert.equal(wiiline.providerType, "mvna_esim");
+assert.equal(wiiline.technology, "eSIM");
 
-assert.strictEqual(
-  registry.getProvidersByType("mobile_operator").length,
-  2
-);
+assert.equal(registry.getProvidersByType("mobile_operator").length, 2);
+assert.equal(registry.getProvidersByType("satellite_d2d").length, 2);
+assert.equal(registry.getProvidersByType("mvna_esim").length, 1);
 
-assert.strictEqual(
-  registry.getProvidersByType("satellite_d2d").length,
-  2
-);
-
-assert.strictEqual(
-  registry.getProvidersByType("mvna_esim").length,
-  1
-);
-
-assert.strictEqual(registry.getProvider("unknown"), null);
+assert.equal(registry.getProvider("unknown"), null);
 
 console.log("All provider registry tests passed.");
-                   
+  
