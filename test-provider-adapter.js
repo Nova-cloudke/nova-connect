@@ -2,21 +2,25 @@
 const assert = require("node:assert/strict");
 const provider = require("./provider-adapter");
 
-console.log("Testing Registry-Connected Provider Adapter...");
+console.log("Testing Nova Network Provider Adapter...");
 
 assert.equal(provider.MODE, "simulation");
 
-// 1. Provider lookup
-const ast = provider.getProvider("ast-spacemobile");
-assert.equal(ast.name, "AST SpaceMobile");
+// 1. Safaricom lookup
+const safaricom = provider.getProvider("safaricom");
+assert.equal(safaricom.name, "Safaricom");
 
-// 2. Unknown provider
+// 2. Airtel lookup
+const airtel = provider.getProvider("airtel");
+assert.equal(airtel.name, "Airtel");
+
+// 3. Unknown provider
 assert.throws(
   () => provider.getProvider("unknown-provider"),
   /Unknown provider/
 );
 
-// 3. Customer eligibility
+// 4. Customer eligibility
 const customer = {
   phone: "+254700000000"
 };
@@ -26,46 +30,47 @@ assert.equal(
   true
 );
 
-// 4. Invalid customer
+// 5. Invalid customer
 assert.throws(
-  () => provider.activate({}, "1-hour", "ast-spacemobile"),
+  () => provider.activate({}, "1-hour", "safaricom"),
   /Customer phone number is required/
 );
 
-// 5. Coverage check
-const coverage = provider.checkCoverage(
-  "Kenya",
-  "ast-spacemobile"
-);
+// 6. Safaricom coverage
+const coverage = provider.checkCoverage("Kenya", "safaricom");
 
 assert.equal(coverage.availability, "unknown");
 assert.equal(coverage.verified, false);
 
-// 6. Activation
+// 7. Safaricom simulated activation
 const service = provider.activate(
   customer,
   "1-hour",
-  "ast-spacemobile"
+  "safaricom"
 );
 
-assert.equal(service.providerId, "ast-spacemobile");
+assert.equal(service.providerId, "safaricom");
 assert.equal(service.status, "simulated_pending");
 assert.equal(service.providerConnection, "not_connected");
+assert.equal(service.activationAllowed, false);
 
-// 7. Status
+// 8. Service status
 const status = provider.getStatus(service.serviceId);
 assert.equal(status.status, "simulated_pending");
 
-// 8. Deactivation
+// 9. Deactivation
 const result = provider.deactivate(service.serviceId);
-assert.equal(result.success, true);
-assert.equal(result.service.status, "simulated_deactivated");
 
-// 9. Missing package
+assert.equal(result.success, true);
+assert.equal(
+  result.service.status,
+  "simulated_deactivated"
+);
+
+// 10. Missing package
 assert.throws(
-  () => provider.activate(customer, "", "ast-spacemobile"),
+  () => provider.activate(customer, "", "safaricom"),
   /Package code is required/
 );
 
-console.log("All provider adapter tests passed.");
-  
+console.log("All network provider adapter tests passed.");
