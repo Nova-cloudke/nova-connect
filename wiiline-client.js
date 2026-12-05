@@ -1,39 +1,70 @@
 
 /**
  * NOVA CONNECT — WIILINE API CLIENT
- * Secure server-side integration scaffold.
- * No unverified endpoints or authentication formats assumed.
+ * Server-side integration scaffold.
+ * No undocumented endpoints or authentication formats assumed.
  */
 
-function getConfig() {
-  const baseUrl = process.env.WIILINE_API_BASE_URL;
-  const authHeader = process.env.WIILINE_AUTH_HEADER;
-  const authValue = process.env.WIILINE_AUTH_VALUE;
+function inspectConfig() {
+  const baseUrl = process.env.WIILINE_API_BASE_URL || "";
+  const authHeader = process.env.WIILINE_AUTH_HEADER || "";
+  const authValue = process.env.WIILINE_AUTH_VALUE || "";
 
-  if (!baseUrl) {
+  let parsedUrl = null;
+  let baseUrlError = null;
+
+  if (baseUrl) {
+    try {
+      parsedUrl = new URL(baseUrl);
+
+      if (parsedUrl.protocol !== "https:") {
+        baseUrlError = "https_required";
+      } else if (parsedUrl.username || parsedUrl.password) {
+        baseUrlError = "embedded_credentials_not_allowed";
+      }
+    } catch {
+      baseUrlError = "invalid_url";
+    }
+  }
+
+  const authPairValid = Boolean(authHeader) === Boolean(authValue);
+  const authHeaderValid =
+    !authHeader || /^[A-Za-z0-9!#$%&'*+.^_|~-]+$/.test(authHeader);
+
+  return {
+    parsedUrl,
+    authHeader,
+    authValue,
+    baseUrlConfigured: Boolean(baseUrl),
+    baseUrlValid: Boolean(parsedUrl && !baseUrlError),
+    baseUrlError,
+    authPairValid,
+    authHeaderValid,
+    credentialsConfigured: Boolean(
+      authHeader && authValue && authPairValid && authHeaderValid
+    )
+  };
+}
+
+function getConfig() {
+  const config = inspectConfig();
+
+  if (!config.baseUrlConfigured) {
     throw new Error("WIILINE_API_BASE_URL is not configured");
   }
 
-  let parsedUrl;
-
-  try {
-    parsedUrl = new URL(baseUrl);
-  } catch {
-    throw new Error("Invalid Wiiline API base URL");
+  if (!config.baseUrlValid) {
+    throw new Error("Invalid Wiiline API base URL: " + config.baseUrlError);
   }
 
-  if (parsedUrl.protocol !== "https:") {
-    throw new Error("Wiiline API must use HTTPS");
-  }
-
-  if ((authHeader && !authValue) || (!authHeader && authValue)) {
-    throw new Error("Configure both authentication variables");
+  if (!config.authPairValid || !config.authHeaderValid) {
+    throw new Error("Wiiline authentication configuration is invalid");
   }
 
   return {
-    baseUrl: parsedUrl.toString().replace(/\/$/, ""),
-    authHeader,
-    authValue
+    baseUrl: config.parsedUrl.toString().replace(/\/$/, ""),
+    authHeader: config.authHeader,
+    authValue: config.authValue
   };
 }
 
@@ -90,6 +121,7 @@ async function request(path, options = {}) {
     const error = new Error(
       "Wiiline API request failed: HTTP " + response.status
     );
+
     error.status = response.status;
     error.response = data;
     throw error;
@@ -103,15 +135,29 @@ async function request(path, options = {}) {
 }
 
 function getReadiness() {
-  const configured =
-    Boolean(process.env.WIILINE_API_BASE_URL) &&
-    Boolean(process.env.WIILINE_AUTH_HEADER) &&
-    Boolean(process.env.WIILINE_AUTH_VALUE);
+  const config = inspectConfig();
+  let status = "missing_configuration";
+
+  if (config.baseUrlConfigured && !config.baseUrlValid) {
+    status = "invalid_base_url";
+  } else if (
+    config.baseUrlValid &&
+    (!config.authPairValid || !config.authHeaderValid)
+  ) {
+    status = "invalid_auth_configuration";
+  } else if (config.baseUrlValid && config.credentialsConfigured) {
+    status = "configuration_ready";
+  }
 
   return {
     providerId: "b2b-wiiline",
-    configured,
     mode: "integration_scaffold",
+    status,
+    baseUrlConfigured: config.baseUrlConfigured,
+    baseUrlValid: config.baseUrlValid,
+    credentialsConfigured: config.credentialsConfigured,
+    authenticationVerified: false,
+    connectionVerified: false,
     liveAccessVerified: false
   };
 }
@@ -120,3 +166,4 @@ module.exports = {
   request,
   getReadiness
 };
+    
