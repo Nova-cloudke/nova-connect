@@ -12,10 +12,9 @@ const SERVICE_STATUS = Object.freeze({
   DEACTIVATED: "simulated_deactivated",
   FAILED: "simulated_failed"
 });
-
 const PROVIDER_TYPES = Object.freeze({
   MOBILE: "mobile_operator",
-  SATELLITE: "satellite_d2d"
+  SATELLITE: "satellite_d2d",
   MVNA_ESIM: "mvna_esim"
 });
 
