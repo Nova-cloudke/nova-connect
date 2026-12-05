@@ -36,7 +36,9 @@ on:
       - 'test-device-connection-manager.js'
       - 'connection-policy.js'
       - 'test-connection-policy.js'
-      - '.github/workflows/provider-test.yml'
+      - 'wiiline-client.js'
+      - 'test-wiiline-client.js'
+      - '.github/workflows/nova-provider-tests.yml'
 
   workflow_dispatch:
 
@@ -55,6 +57,9 @@ jobs:
 
       - name: Test provider adapter
         run: node test-provider-adapter.js
+
+      - name: Test Wiiline client
+        run: node test-wiiline-client.js
 
       - name: Test provider registry
         run: node test-provider-registry.js
