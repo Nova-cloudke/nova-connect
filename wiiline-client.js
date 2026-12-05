@@ -150,16 +150,17 @@ function getReadiness() {
   }
 
   return {
-    providerId: "b2b-wiiline",
-    mode: "integration_scaffold",
-    status,
-    baseUrlConfigured: config.baseUrlConfigured,
-    baseUrlValid: config.baseUrlValid,
-    credentialsConfigured: config.credentialsConfigured,
-    authenticationVerified: false,
-    connectionVerified: false,
-    liveAccessVerified: false
-  };
+  providerId: "b2b-wiiline",
+  configured: config.credentialsConfigured,
+  mode: "integration_scaffold",
+  status,
+  baseUrlConfigured: config.baseUrlConfigured,
+  baseUrlValid: config.baseUrlValid,
+  credentialsConfigured: config.credentialsConfigured,
+  authenticationVerified: false,
+  connectionVerified: false,
+  liveAccessVerified: false
+};
 }
 
 module.exports = {
