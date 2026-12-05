@@ -38,8 +38,7 @@ on:
       - 'test-connection-policy.js'
       - 'wiiline-client.js'
       - 'test-wiiline-client.js'
-      - '.github/workflows/nova-provider-tests.yml'
-
+      - '.github/workflows/provider-test.yml'
   workflow_dispatch:
 
 jobs:
