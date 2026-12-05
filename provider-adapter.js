@@ -16,6 +16,7 @@ const SERVICE_STATUS = Object.freeze({
 const PROVIDER_TYPES = Object.freeze({
   MOBILE: "mobile_operator",
   SATELLITE: "satellite_d2d"
+  MVNA_ESIM: "mvna_esim"
 });
 
 function getProvider(providerId) {
@@ -35,7 +36,10 @@ function getIntegrationPath(provider) {
 
     case PROVIDER_TYPES.SATELLITE:
       return "satellite_d2d_integration";
-
+      
+    case PROVIDER_TYPES.MVNA_ESIM:
+  return "mvna_esim_integration"
+      
     default:
       return "unsupported";
   }
