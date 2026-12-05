@@ -14,13 +14,17 @@ assert.equal(safaricom.name, "Safaricom");
 const airtel = provider.getProvider("airtel");
 assert.equal(airtel.name, "Airtel");
 
-// 3. Unknown provider
+// 3. B2B Wiiline lookup
+const wiiline = provider.getProvider("b2b-wiiline");
+assert.equal(wiiline.name, "B2B Wiiline");
+
+// 4. Unknown provider
 assert.throws(
   () => provider.getProvider("unknown-provider"),
   /Unknown provider/
 );
 
-// 4. Customer eligibility
+// 5. Customer eligibility
 const customer = {
   phone: "+254700000000"
 };
@@ -30,19 +34,19 @@ assert.equal(
   true
 );
 
-// 5. Invalid customer
+// 6. Invalid customer
 assert.throws(
   () => provider.activate({}, "1-hour", "safaricom"),
   /Customer phone number is required/
 );
 
-// 6. Safaricom coverage
+// 7. Safaricom coverage
 const coverage = provider.checkCoverage("Kenya", "safaricom");
 
 assert.equal(coverage.availability, "unknown");
 assert.equal(coverage.verified, false);
 
-// 7. Safaricom simulated activation
+// 8. Safaricom simulated activation
 const service = provider.activate(
   customer,
   "1-hour",
@@ -54,11 +58,11 @@ assert.equal(service.status, "simulated_pending");
 assert.equal(service.providerConnection, "not_connected");
 assert.equal(service.activationAllowed, false);
 
-// 8. Service status
+// 9. Service status
 const status = provider.getStatus(service.serviceId);
 assert.equal(status.status, "simulated_pending");
 
-// 9. Deactivation
+// 10. Deactivation
 const result = provider.deactivate(service.serviceId);
 
 assert.equal(result.success, true);
@@ -67,7 +71,7 @@ assert.equal(
   "simulated_deactivated"
 );
 
-// 10. Missing package
+// 11. Missing package
 assert.throws(
   () => provider.activate(customer, "", "safaricom"),
   /Package code is required/
