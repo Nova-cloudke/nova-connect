@@ -37,7 +37,7 @@ function getIntegrationPath(provider) {
       return "satellite_d2d_integration";
       
     case PROVIDER_TYPES.MVNA_ESIM:
-  return "mvna_esim_integration"
+  return "mvna_esim_integration";
       
     default:
       return "unsupported";
