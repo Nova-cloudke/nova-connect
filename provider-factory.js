@@ -2,6 +2,9 @@
 const registry = require("./provider-registry");
 const adapter = require("./provider-adapter");
 const contract = require("./provider-contract");
+const wiilineClient = require("./wiiline-client");
+
+const WIILINE_PROVIDER_ID = "b2b-wiiline";
 
 function createProvider(providerId) {
   const providerInfo = registry.getProvider(providerId);
@@ -31,6 +34,8 @@ function createProvider(providerId) {
     );
   }
 
+  const isWiiline = providerInfo.id === WIILINE_PROVIDER_ID;
+
   return {
     providerId: providerInfo.id,
     providerName: providerInfo.name,
@@ -41,8 +46,18 @@ function createProvider(providerId) {
     coverage: providerInfo.coverage,
     partnership: providerInfo.partnership,
     regulatory: providerInfo.regulatory,
+
     mode: adapter.MODE,
-    provider: adapter
+
+    provider: adapter,
+
+    integrationClient: isWiiline
+      ? wiilineClient
+      : null,
+
+    integrationReadiness: isWiiline
+      ? wiilineClient.getReadiness()
+      : null
   };
 }
 
