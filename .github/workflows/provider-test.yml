@@ -41,6 +41,8 @@ on:
       - '.github/workflows/provider-test.yml'
       - 'provider-connection-bridge.js'
       - 'test-provider-connection-bridge.js'
+      - 'wiiline-webhook.js'
+      - 'test-wiiline-webhook.js'
   workflow_dispatch:
 
 jobs:
@@ -109,4 +111,6 @@ jobs:
 
       - name: Test provider connection bridge
         run: node test-provider-connection-bridge.js
-        
+
+      - name: Test Wiiline webhook
+        run: node test-wiiline-webhook.js
