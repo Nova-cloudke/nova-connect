@@ -39,6 +39,7 @@ on:
       - 'wiiline-client.js'
       - 'test-wiiline-client.js'
       - '.github/workflows/provider-test.yml'
+      - 'provider-connection-bridge.js'
   workflow_dispatch:
 
 jobs:
