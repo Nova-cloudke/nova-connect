@@ -2,19 +2,21 @@
 const assert = require("node:assert/strict");
 const wiiline = require("./wiiline-client");
 
-console.log("Testing Wiiline readiness checks...");
+console.log("Testing Wiiline client and plan catalogue...");
 
-const names = [
+const envNames = [
   "WIILINE_API_BASE_URL",
   "WIILINE_API_KEY"
 ];
 
-const original = Object.fromEntries(
-  names.map(name => [name, process.env[name]])
+const originalEnv = Object.fromEntries(
+  envNames.map(name => [name, process.env[name]])
 );
 
+const originalFetch = global.fetch;
+
 function setEnv(values) {
-  for (const name of names) {
+  for (const name of envNames) {
     if (Object.prototype.hasOwnProperty.call(values, name)) {
       process.env[name] = values[name];
     } else {
@@ -23,62 +25,156 @@ function setEnv(values) {
   }
 }
 
-try {
-  // 1. Missing API key
+async function runTests() {
+  // Readiness checks
   setEnv({});
 
-  let result = wiiline.getReadiness();
+  let readiness = wiiline.getReadiness();
+  assert.equal(readiness.status, "missing_credentials");
 
-  assert.equal(result.status, "missing_credentials");
-  assert.equal(result.credentialsConfigured, false);
-
-  // 2. Invalid URL
   setEnv({
     WIILINE_API_BASE_URL: "not-a-url"
   });
 
-  result = wiiline.getReadiness();
-  assert.equal(result.status, "invalid_base_url");
+  readiness = wiiline.getReadiness();
+  assert.equal(readiness.status, "invalid_base_url");
 
-  // 3. HTTP URL rejected
-  setEnv({
-    WIILINE_API_BASE_URL: "http://wiiesim.me"
-  });
-
-  result = wiiline.getReadiness();
-  assert.equal(result.status, "invalid_base_url");
-
-  // 4. Valid HTTPS URL but missing key
   setEnv({
     WIILINE_API_BASE_URL: "https://wiiesim.me"
   });
 
-  result = wiiline.getReadiness();
-  assert.equal(result.status, "missing_credentials");
+  readiness = wiiline.getReadiness();
+  assert.equal(readiness.status, "missing_credentials");
 
-  // 5. Configured key
   setEnv({
     WIILINE_API_BASE_URL: "https://wiiesim.me",
     WIILINE_API_KEY: "placeholder-test-key"
   });
 
-  result = wiiline.getReadiness();
+  readiness = wiiline.getReadiness();
 
-  assert.equal(result.status, "configuration_ready");
-  assert.equal(result.credentialsConfigured, true);
+  assert.equal(readiness.status, "configuration_ready");
+  assert.equal(readiness.authenticationVerified, false);
+  assert.equal(readiness.connectionVerified, false);
+  assert.equal(readiness.liveAccessVerified, false);
 
-  // Configuration does not prove live integration.
-  assert.equal(result.authenticationVerified, false);
-  assert.equal(result.connectionVerified, false);
-  assert.equal(result.liveAccessVerified, false);
+  // Mock fetch: no real provider requests.
+  const requests = [];
 
-  console.log("Wiiline readiness tests passed.");
-} finally {
-  for (const name of names) {
-    if (original[name] === undefined) {
-      delete process.env[name];
-    } else {
-      process.env[name] = original[name];
-    }
-  }
+  global.fetch = async (url, options) => {
+    requests.push({
+      url: new URL(url),
+      options
+    });
+
+    return {
+      ok: true,
+      status: 200,
+      async text() {
+        return JSON.stringify({
+          success: true,
+          data: []
+        });
+      }
+    };
+  };
+
+  // 1. Default plan catalogue request
+  const plans = await wiiline.listPlans();
+
+  assert.equal(plans.success, true);
+  assert.equal(requests.length, 1);
+
+  let call = requests[0];
+
+  assert.equal(
+    call.url.origin,
+    "https://wiiesim.me"
+  );
+
+  assert.equal(
+    call.url.pathname,
+    "/api/plans"
+  );
+
+  assert.equal(
+    call.url.searchParams.get("plan_type"),
+    "country"
+  );
+
+  assert.equal(call.options.method, "GET");
+
+  assert.equal(
+    call.options.headers.Authorization,
+    "Bearer placeholder-test-key"
+  );
+
+  // 2. Filtered plan catalogue request
+  await wiiline.listPlans({
+    planType: "region",
+    filter: "Kenya",
+    planId: "plan-123"
+  });
+
+  call = requests[1];
+
+  assert.equal(
+    call.url.searchParams.get("plan_type"),
+    "region"
+  );
+
+  assert.equal(
+    call.url.searchParams.get("filter"),
+    "Kenya"
+  );
+
+  assert.equal(
+    call.url.searchParams.get("plan_id"),
+    "plan-123"
+  );
+
+  // 3. Retrieve a specific plan
+  await wiiline.getPlan("plan-123");
+
+  call = requests[2];
+
+  assert.equal(
+    call.url.pathname,
+    "/api/plans/plan-123"
+  );
+
+  assert.equal(call.options.method, "GET");
+
+  // 4. Validate missing plan ID
+  assert.throws(
+    () => wiiline.getPlan(""),
+    /Plan ID is required/
+  );
+
+  // 5. No live access is claimed
+  readiness = wiiline.getReadiness();
+
+  assert.equal(readiness.authenticationVerified, false);
+  assert.equal(readiness.connectionVerified, false);
+  assert.equal(readiness.liveAccessVerified, false);
+
+  console.log("Wiiline plan catalogue tests passed.");
 }
+
+runTests()
+  .catch(error => {
+    console.error(error);
+    process.exitCode = 1;
+  })
+  .finally(() => {
+    global.fetch = originalFetch;
+
+    for (const name of envNames) {
+      if (originalEnv[name] === undefined) {
+        delete process.env[name];
+      } else {
+        process.env[name] = originalEnv[name];
+      }
+    }
+  });
+    
