@@ -6,8 +6,7 @@ console.log("Testing Wiiline readiness checks...");
 
 const names = [
   "WIILINE_API_BASE_URL",
-  "WIILINE_AUTH_HEADER",
-  "WIILINE_AUTH_VALUE"
+  "WIILINE_API_KEY"
 ];
 
 const original = Object.fromEntries(
@@ -25,11 +24,15 @@ function setEnv(values) {
 }
 
 try {
+  // 1. Missing API key
   setEnv({});
+
   let result = wiiline.getReadiness();
 
-  assert.equal(result.status, "missing_configuration");
+  assert.equal(result.status, "missing_credentials");
+  assert.equal(result.credentialsConfigured, false);
 
+  // 2. Invalid URL
   setEnv({
     WIILINE_API_BASE_URL: "not-a-url"
   });
@@ -37,25 +40,26 @@ try {
   result = wiiline.getReadiness();
   assert.equal(result.status, "invalid_base_url");
 
+  // 3. HTTP URL rejected
   setEnv({
-    WIILINE_API_BASE_URL: "http://api.example.test"
+    WIILINE_API_BASE_URL: "http://wiiesim.me"
   });
 
   result = wiiline.getReadiness();
   assert.equal(result.status, "invalid_base_url");
 
+  // 4. Valid HTTPS URL but missing key
   setEnv({
-    WIILINE_API_BASE_URL: "https://api.example.test",
-    WIILINE_AUTH_HEADER: "Authorization"
+    WIILINE_API_BASE_URL: "https://wiiesim.me"
   });
 
   result = wiiline.getReadiness();
-  assert.equal(result.status, "invalid_auth_configuration");
+  assert.equal(result.status, "missing_credentials");
 
+  // 5. Configured key
   setEnv({
-    WIILINE_API_BASE_URL: "https://api.example.test",
-    WIILINE_AUTH_HEADER: "Authorization",
-    WIILINE_AUTH_VALUE: "placeholder-test-value"
+    WIILINE_API_BASE_URL: "https://wiiesim.me",
+    WIILINE_API_KEY: "placeholder-test-key"
   });
 
   result = wiiline.getReadiness();
@@ -63,6 +67,7 @@ try {
   assert.equal(result.status, "configuration_ready");
   assert.equal(result.credentialsConfigured, true);
 
+  // Configuration does not prove live integration.
   assert.equal(result.authenticationVerified, false);
   assert.equal(result.connectionVerified, false);
   assert.equal(result.liveAccessVerified, false);
@@ -77,4 +82,3 @@ try {
     }
   }
 }
-  
