@@ -2,30 +2,32 @@
 const factory = require("./provider-factory");
 
 const providerServices = new Map();
-
 const MODE = "simulation";
 
-function requestProviderConnection({
-  providerId,
-  customer,
-  packageCode
-}) {
-  if (!providerId) {
-    throw new Error("Provider ID is required");
-  }
+function requestProviderConnection({ providerId, customer, packageCode }) {
+  if (!providerId) throw new Error("Provider ID is required");
 
   if (!customer || !customer.phone) {
     throw new Error("Customer phone number is required");
   }
 
-  if (
-    typeof packageCode !== "string" ||
-    !packageCode.trim()
-  ) {
+  if (typeof packageCode !== "string" || !packageCode.trim()) {
     throw new Error("Package code is required");
   }
 
   const providerConfig = factory.createProvider(providerId);
+
+  // Wiiline must not use the generic simulation adapter.
+  // Its real API contract and partner credentials are not yet verified.
+  if (providerConfig.integrationClient) {
+    const error = new Error(
+      "Wiiline integration is not ready. A verified partner API contract and credentials are required before activation."
+    );
+
+    error.code = "integration_not_ready";
+    error.readiness = providerConfig.integrationReadiness || null;
+    throw error;
+  }
 
   const adapter = providerConfig.provider;
 
@@ -52,19 +54,13 @@ function requestProviderConnection({
     providerId: providerConfig.providerId,
     providerName: providerConfig.providerName,
     providerType: providerConfig.providerType,
-
     connectionId: null,
-
     status: result.status,
     mode: MODE,
-
     providerConfirmed: false,
     internetAccess: false,
-
     activationAllowed: false,
-
     createdAt: new Date().toISOString(),
-
     message: result.message
   };
 
@@ -97,9 +93,7 @@ function linkConnection(serviceId, connectionId) {
 function getProviderConnection(serviceId) {
   const service = providerServices.get(serviceId);
 
-  if (!service) {
-    return null;
-  }
+  if (!service) return null;
 
   const providerConfig = factory.createProvider(
     service.providerId
@@ -152,4 +146,4 @@ module.exports = {
   getProviderConnection,
   disconnectProviderConnection
 };
-    
+  
