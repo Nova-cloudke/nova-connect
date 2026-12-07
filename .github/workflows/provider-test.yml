@@ -43,6 +43,8 @@ on:
       - 'test-provider-connection-bridge.js'
       - 'wiiline-webhook.js'
       - 'test-wiiline-webhook.js'
+      - 'wiiline-event-processor.js'
+      - 'test-wiiline-event-processor.js'
   workflow_dispatch:
 
 jobs:
@@ -114,3 +116,7 @@ jobs:
 
       - name: Test Wiiline webhook
         run: node test-wiiline-webhook.js
+
+      - name: Test Wiiline event processor
+        run: node test-wiiline-event-processor.js
+        
