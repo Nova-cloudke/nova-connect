@@ -1,0 +1,44 @@
+
+name: Nova Provider Tests
+
+on:
+  push:
+    paths:
+      - '**.js'
+      - '.github/workflows/provider-test.yml'
+  pull_request:
+    paths:
+      - '**.js'
+      - '.github/workflows/provider-test.yml'
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Run Provider and Connection Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Run JavaScript tests
+        run: |
+          set -e
+
+          for test_file in test-*.js; do
+            if [ -f "$test_file" ]; then
+              echo "-----------------------------------"
+              echo "Running $test_file"
+              echo "-----------------------------------"
+              node "$test_file"
+            fi
+          done
+
+      - name: Tests completed
+        run: echo "All Nova Connect JavaScript tests passed."
+        
