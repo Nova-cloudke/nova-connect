@@ -31,54 +31,77 @@ function createMockPool(options = {}) {
       }
     : options.service;
 
-  const client = {
+  let processingStatus = options.processingStatus || "pending";
+
+  const pool = {
+    calls,
+
     async query(sql, params = []) {
       calls.push({ sql, params });
 
-      if (sql.includes("BEGIN") || sql.includes("COMMIT") ||
-          sql.includes("ROLLBACK")) {
-        return { rows: [], rowCount: 0 };
+      if (sql.includes("UPDATE provider_webhook_events")) {
+        if (sql.includes("RETURNING")) {
+          if (
+            !event ||
+            !["pending", "failed"].includes(processingStatus)
+          ) {
+            return { rows: [], rowCount: 0 };
+          }
+
+          processingStatus = "processing";
+
+          return {
+            rows: [{
+              ...event,
+              received_at: new Date()
+            }],
+            rowCount: 1
+          };
+        }
+
+        processingStatus = params[0];
+
+        return { rows: [], rowCount: 1 };
       }
 
-      if (sql.includes("FROM provider_webhook_events")) {
-        return {
-          rows: event ? [event] : [],
-          rowCount: event ? 1 : 0
-        };
+      if (
+        sql.includes("SELECT processing_status") &&
+        sql.includes("provider_webhook_events")
+      ) {
+        return event
+          ? {
+              rows: [{ processing_status: processingStatus }],
+              rowCount: 1
+            }
+          : { rows: [], rowCount: 0 };
       }
 
       if (sql.includes("FROM provider_services")) {
         return {
-          rows: service ? [service] : [],
-          rowCount: service ? 1 : 0
+          rows: service === null
+            ? []
+            : Array.isArray(service)
+              ? service
+              : [service],
+          rowCount: service === null
+            ? 0
+            : Array.isArray(service)
+              ? service.length
+              : 1
         };
       }
 
-      throw new Error("Unexpected database query.");
-    },
-
-    release() {
-      calls.push({ released: true });
+      throw new Error("Unexpected database query: " + sql);
     }
   };
 
-  return {
-    calls,
-
-    async connect() {
-      return client;
-    },
-
-    async query() {
-      throw new Error("Processor must use a transaction.");
-    }
-  };
+  return pool;
 }
 
 async function runTests() {
   console.log("Testing Wiiline event processor...");
 
-  // TEST 1: Valid event
+  // TEST 1: Valid event is matched and recorded.
 
   {
     const pool = createMockPool();
@@ -90,13 +113,14 @@ async function runTests() {
     assert.strictEqual(result.processed, true);
     assert.strictEqual(result.providerServiceId, "service-123");
     assert.strictEqual(result.connectionId, "connection-123");
+    assert.strictEqual(result.processingStatus, "processed");
     assert.strictEqual(result.internetAccessGranted, false);
     assert.strictEqual(result.providerConfirmed, false);
 
-    console.log("PASS: Valid event matching.");
+    console.log("PASS: Valid event matching and recording.");
   }
 
-  // TEST 2: Invalid event ID
+  // TEST 2: Invalid event ID is rejected.
 
   {
     const pool = createMockPool();
@@ -110,7 +134,7 @@ async function runTests() {
     console.log("PASS: Invalid event ID rejected.");
   }
 
-  // TEST 3: Event not found
+  // TEST 3: Event not found.
 
   {
     const pool = createMockPool({ event: null });
@@ -124,7 +148,7 @@ async function runTests() {
     console.log("PASS: Missing event rejected.");
   }
 
-  // TEST 4: Unsupported event
+  // TEST 4: Unsupported event is ignored.
 
   {
     const pool = createMockPool({
@@ -140,16 +164,22 @@ async function runTests() {
     });
 
     const processEvent = createWiilineEventProcessor(pool);
-
     const result = await processEvent("event-456");
 
     assert.strictEqual(result.success, false);
     assert.strictEqual(result.reason, "unsupported_event_type");
 
-    console.log("PASS: Unsupported event rejected.");
+    assert(
+      pool.calls.some(call =>
+        call.sql.includes("UPDATE provider_webhook_events") &&
+        call.params[0] === "ignored"
+      )
+    );
+
+    console.log("PASS: Unsupported event ignored.");
   }
 
-  // TEST 5: Missing connection ID
+  // TEST 5: Missing connection ID is ignored.
 
   {
     const pool = createMockPool({
@@ -163,7 +193,6 @@ async function runTests() {
     });
 
     const processEvent = createWiilineEventProcessor(pool);
-
     const result = await processEvent("event-789");
 
     assert.strictEqual(result.success, false);
@@ -172,12 +201,11 @@ async function runTests() {
     console.log("PASS: Missing connection ID rejected.");
   }
 
-  // TEST 6: Provider service not found
+  // TEST 6: Unknown provider service is ignored.
 
   {
     const pool = createMockPool({ service: null });
     const processEvent = createWiilineEventProcessor(pool);
-
     const result = await processEvent("event-123");
 
     assert.strictEqual(result.success, false);
@@ -186,50 +214,17 @@ async function runTests() {
     console.log("PASS: Unknown provider service rejected.");
   }
 
-  // TEST 7: Ambiguous provider service
+  // TEST 7: Ambiguous provider service is rejected.
 
   {
-    const pool = createMockPool();
-
-    pool.connect = async () => ({
-      async query(sql) {
-        if (sql.includes("BEGIN") ||
-            sql.includes("COMMIT") ||
-            sql.includes("ROLLBACK")) {
-          return { rows: [], rowCount: 0 };
-        }
-
-        if (sql.includes("provider_webhook_events")) {
-          return {
-            rows: [{
-              id: 1,
-              provider_id: "b2b-wiiline",
-              event_id: "event-123",
-              event_type: "connection.activated",
-              payload: {
-                connection_id: "connection-123"
-              }
-            }]
-          };
-        }
-
-        if (sql.includes("provider_services")) {
-          return {
-            rows: [
-              { provider_service_id: "service-1" },
-              { provider_service_id: "service-2" }
-            ]
-          };
-        }
-
-        throw new Error("Unexpected query.");
-      },
-
-      release() {}
+    const pool = createMockPool({
+      service: [
+        { provider_service_id: "service-1" },
+        { provider_service_id: "service-2" }
+      ]
     });
 
     const processEvent = createWiilineEventProcessor(pool);
-
     const result = await processEvent("event-123");
 
     assert.strictEqual(result.success, false);
@@ -238,7 +233,42 @@ async function runTests() {
     console.log("PASS: Ambiguous provider service rejected.");
   }
 
-  // TEST 8: No automatic activation
+  // TEST 8: Already-processing events cannot be claimed again.
+
+  {
+    const pool = createMockPool({
+      processingStatus: "processing"
+    });
+
+    const processEvent = createWiilineEventProcessor(pool);
+    const result = await processEvent("event-123");
+
+    assert.strictEqual(result.success, false);
+    assert.strictEqual(result.duplicate, true);
+    assert.strictEqual(result.reason, "event_not_claimable");
+    assert.strictEqual(result.processingStatus, "processing");
+
+    console.log("PASS: Processing event cannot be claimed twice.");
+  }
+
+  // TEST 9: Already-processed events cannot be claimed again.
+
+  {
+    const pool = createMockPool({
+      processingStatus: "processed"
+    });
+
+    const processEvent = createWiilineEventProcessor(pool);
+    const result = await processEvent("event-123");
+
+    assert.strictEqual(result.success, false);
+    assert.strictEqual(result.duplicate, true);
+    assert.strictEqual(result.processingStatus, "processed");
+
+    console.log("PASS: Processed event cannot be processed again.");
+  }
+
+  // TEST 10: No automatic internet activation.
 
   {
     const pool = createMockPool();
@@ -249,12 +279,11 @@ async function runTests() {
     assert.strictEqual(result.internetAccessGranted, false);
     assert.strictEqual(result.providerConfirmed, false);
 
-    const updates = pool.calls.filter(call =>
-      typeof call.sql === "string" &&
+    const serviceUpdates = pool.calls.filter(call =>
       call.sql.trim().startsWith("UPDATE provider_services")
     );
 
-    assert.strictEqual(updates.length, 0);
+    assert.strictEqual(serviceUpdates.length, 0);
 
     console.log("PASS: No automatic internet activation.");
   }
@@ -267,4 +296,4 @@ runTests().catch(error => {
   console.error("TEST FAILED:", error);
   process.exitCode = 1;
 });
-    
+          
