@@ -1,8 +1,6 @@
 
 "use strict";
 
-const crypto = require("crypto");
-
 const WIILINE_PROVIDER_ID = "b2b-wiiline";
 
 const ALLOWED_EVENT_TYPES = new Set([
@@ -20,6 +18,27 @@ function createWiilineEventProcessor(pool) {
     throw new Error("A valid PostgreSQL pool is required.");
   }
 
+  async function updateEventStatus(eventId, status, error = null) {
+    await pool.query(`
+      UPDATE provider_webhook_events
+      SET
+        processing_status = $1,
+        last_processing_error = $2,
+        processed_at = CASE
+          WHEN $1 = 'processed' THEN NOW()
+          ELSE processed_at
+        END,
+        processing_updated_at = NOW()
+      WHERE provider_id = $3
+        AND event_id = $4
+    `, [
+      status,
+      error,
+      WIILINE_PROVIDER_ID,
+      eventId
+    ]);
+  }
+
   return async function processWiilineEvent(eventId) {
     const id = String(eventId || "").trim();
 
@@ -27,31 +46,43 @@ function createWiilineEventProcessor(pool) {
       throw new Error("Invalid Wiiline event ID.");
     }
 
-    const client = await pool.connect();
+    // Atomically claim only pending or failed events.
+    const claim = await pool.query(`
+      UPDATE provider_webhook_events
+      SET
+        processing_status = 'processing',
+        processing_attempts = processing_attempts + 1,
+        processing_started_at = NOW(),
+        processing_updated_at = NOW(),
+        last_processing_error = NULL
+      WHERE provider_id = $1
+        AND event_id = $2
+        AND processing_status IN ('pending', 'failed')
+      RETURNING
+        id,
+        provider_id,
+        event_id,
+        event_type,
+        payload,
+        received_at
+    `, [
+      WIILINE_PROVIDER_ID,
+      id
+    ]);
 
-    try {
-      await client.query("BEGIN");
-
-      const eventResult = await client.query(`
-        SELECT
-          id,
-          provider_id,
-          event_id,
-          event_type,
-          payload,
-          received_at
+    if (!claim.rows.length) {
+      const existing = await pool.query(`
+        SELECT processing_status
         FROM provider_webhook_events
         WHERE provider_id = $1
           AND event_id = $2
-        FOR UPDATE
+        LIMIT 1
       `, [
         WIILINE_PROVIDER_ID,
         id
       ]);
 
-      if (!eventResult.rows.length) {
-        await client.query("ROLLBACK");
-
+      if (!existing.rows.length) {
         return {
           success: false,
           processed: false,
@@ -59,10 +90,20 @@ function createWiilineEventProcessor(pool) {
         };
       }
 
-      const event = eventResult.rows[0];
+      return {
+        success: false,
+        processed: false,
+        duplicate: true,
+        reason: "event_not_claimable",
+        processingStatus: existing.rows[0].processing_status
+      };
+    }
 
+    const event = claim.rows[0];
+
+    try {
       if (!ALLOWED_EVENT_TYPES.has(event.event_type)) {
-        await client.query("ROLLBACK");
+        await updateEventStatus(id, "ignored", "unsupported_event_type");
 
         return {
           success: false,
@@ -78,7 +119,7 @@ function createWiilineEventProcessor(pool) {
         typeof payload !== "object" ||
         Array.isArray(payload)
       ) {
-        await client.query("ROLLBACK");
+        await updateEventStatus(id, "ignored", "invalid_event_payload");
 
         return {
           success: false,
@@ -92,7 +133,7 @@ function createWiilineEventProcessor(pool) {
       ).trim();
 
       if (!connectionId || connectionId.length > 150) {
-        await client.query("ROLLBACK");
+        await updateEventStatus(id, "ignored", "missing_connection_id");
 
         return {
           success: false,
@@ -101,7 +142,7 @@ function createWiilineEventProcessor(pool) {
         };
       }
 
-      const serviceResult = await client.query(`
+      const serviceResult = await pool.query(`
         SELECT
           provider_service_id,
           provider_id,
@@ -110,47 +151,52 @@ function createWiilineEventProcessor(pool) {
         FROM provider_services
         WHERE provider_id = $1
           AND connection_id = $2
-        FOR UPDATE
+        LIMIT 2
       `, [
         WIILINE_PROVIDER_ID,
         connectionId
       ]);
 
       if (serviceResult.rows.length !== 1) {
-        await client.query("ROLLBACK");
+        const reason = serviceResult.rows.length
+          ? "ambiguous_provider_service"
+          : "provider_service_not_found";
+
+        await updateEventStatus(id, "ignored", reason);
 
         return {
           success: false,
           processed: false,
-          reason: serviceResult.rows.length
-            ? "ambiguous_provider_service"
-            : "provider_service_not_found"
+          reason
         };
       }
 
       const service = serviceResult.rows[0];
 
-      const result = {
+      await updateEventStatus(id, "processed");
+
+      return {
         success: true,
         processed: true,
-        internetAccessGranted: false,
+        duplicate: false,
+        processingStatus: "processed",
         providerServiceId: service.provider_service_id,
         connectionId,
         eventType: event.event_type,
         providerConfirmed: false,
-        message: "Event matched. Manual/provider verification is still required."
+        internetAccessGranted: false,
+        message:
+          "Event matched and recorded. Provider verification and manual approval are still required."
       };
 
-      await client.query("COMMIT");
-
-      return result;
-
     } catch (error) {
-      await client.query("ROLLBACK").catch(() => {});
-      throw error;
+      await updateEventStatus(
+        id,
+        "failed",
+        String(error.message || "Event processing failed").slice(0, 1000)
+      ).catch(() => {});
 
-    } finally {
-      client.release();
+      throw error;
     }
   };
 }
@@ -160,4 +206,4 @@ module.exports = {
   WIILINE_PROVIDER_ID,
   ALLOWED_EVENT_TYPES
 };
-    
+                      
