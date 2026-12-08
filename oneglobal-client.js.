@@ -1,273 +1,324 @@
 
-/**
- * NOVA CONNECT — WIILINE API CLIENT
- * Server-side only. Never expose the API key in the frontend.
- *
- * API documentation source: Wiiline official Flutter SDK.
- */
+"use strict";
 
-const DEFAULT_BASE_URL = "https://wiiesim.me";
-const TIMEOUT_MS = 30000;
+const crypto = require("crypto");
 
-function inspectConfig() {
-  const baseUrl =
-    process.env.WIILINE_API_BASE_URL || DEFAULT_BASE_URL;
+const API_BASE_URL = (
+  process.env.ONEGLOBAL_API_BASE_URL ||
+  "https://api.1global.com/connect"
+).replace(/\/+$/, "");
 
-  const apiKey = process.env.WIILINE_API_KEY || "";
+const AUTH_URL =
+  "https://api.1global.com/auth/realms/1global-connect/protocol/openid-connect/token";
 
-  let parsedUrl = null;
-  let baseUrlError = null;
-
-  try {
-    parsedUrl = new URL(baseUrl);
-
-    if (parsedUrl.protocol !== "https:") {
-      baseUrlError = "https_required";
-    } else if (parsedUrl.username || parsedUrl.password) {
-      baseUrlError = "embedded_credentials_not_allowed";
-    }
-  } catch {
-    baseUrlError = "invalid_url";
+class OneGlobalError extends Error {
+  constructor(message, status, details) {
+    super(message);
+    this.name = "OneGlobalError";
+    this.status = status;
+    this.details = details;
   }
-
-  return {
-    baseUrl,
-    parsedUrl,
-    baseUrlConfigured: Boolean(baseUrl),
-    baseUrlValid: Boolean(parsedUrl && !baseUrlError),
-    baseUrlError,
-    credentialsConfigured: Boolean(apiKey)
-  };
 }
 
-function getConfig() {
-  const config = inspectConfig();
-  const apiKey = process.env.WIILINE_API_KEY || "";
+function requiredEnv(name) {
+  const value = process.env[name];
 
-  if (!config.baseUrlValid) {
-    throw new Error(
-      "Invalid Wiiline API base URL: " + config.baseUrlError
+  if (!value) {
+    throw new Error(`Missing environment variable: ${name}`);
+  }
+
+  return value;
+}
+
+function correlationId() {
+  return crypto.randomUUID();
+}
+
+function idempotencyKey() {
+  return crypto.randomUUID();
+}
+
+function verifyWebhook(rawBody, headers = {}) {
+  const secret = requiredEnv("ONEGLOBAL_WEBHOOK_SECRET");
+
+  const eventId =
+    headers["webhook-id"] || headers["Webhook-ID"];
+
+  const timestamp =
+    headers["webhook-timestamp"] ||
+    headers["Webhook-Timestamp"];
+
+  const signatureHeader =
+    headers["webhook-signature"] ||
+    headers["Webhook-Signature"];
+
+  if (!eventId || !timestamp || !signatureHeader) {
+    throw new OneGlobalError(
+      "Missing 1GLOBAL webhook security headers",
+      401
     );
   }
 
-  if (!apiKey) {
-    throw new Error("WIILINE_API_KEY is not configured");
-  }
+  const timestampNumber = Number(timestamp);
 
-  return {
-    baseUrl: config.parsedUrl.toString().replace(/\/+$/, ""),
-    apiKey
-  };
-}
-
-async function request(path, options = {}) {
-  if (typeof path !== "string" || !path.trim()) {
-    throw new Error("Documented Wiiline API path is required");
-  }
-
-  if (/^https?:\/\//i.test(path)) {
-    throw new Error("Pass an API path, not a full URL");
-  }
-
-  const config = getConfig();
-  const url = new URL(
-    path.replace(/^\/+/, ""),
-    config.baseUrl + "/"
-  );
-
-  if (url.origin !== new URL(config.baseUrl).origin) {
-    throw new Error("Invalid Wiiline API host");
-  }
-
-  const headers = {
-    Accept: "application/json",
-    Authorization: "Bearer " + config.apiKey,
-    ...(options.headers || {})
-  };
-
-  const fetchOptions = {
-    method: String(options.method || "GET").toUpperCase(),
-    headers,
-    signal: AbortSignal.timeout(TIMEOUT_MS)
-  };
-
-  if (options.body !== undefined) {
-    headers["Content-Type"] = "application/json";
-    fetchOptions.body = JSON.stringify(options.body);
-  }
-
-  let response;
-
-  try {
-    response = await fetch(url, fetchOptions);
-  } catch (error) {
-    const networkError = new Error(
-      "Wiiline network request failed: " + error.message
+  if (
+    !Number.isFinite(timestampNumber) ||
+    Math.abs(Date.now() / 1000 - timestampNumber) > 300
+  ) {
+    throw new OneGlobalError(
+      "Webhook timestamp expired",
+      401
     );
-
-    networkError.code = "network_error";
-    throw networkError;
   }
 
-  const responseText = await response.text();
-  let data = null;
+  const body = Buffer.isBuffer(rawBody)
+    ? rawBody.toString("utf8")
+    : String(rawBody);
 
-  if (responseText) {
+  const signedPayload =
+    `${eventId}.${timestamp}.${body}`;
+
+  const expected = crypto
+    .createHmac("sha256", Buffer.from(secret, "base64"))
+    .update(signedPayload)
+    .digest();
+
+  const signatures = signatureHeader.split(/\s+/);
+
+  const valid = signatures.some((entry) => {
+    const match = entry.match(/^v\d+,(.+)$/);
+
+    if (!match) return false;
+
     try {
-      data = JSON.parse(responseText);
+      const supplied = Buffer.from(match[1], "base64");
+
+      return (
+        supplied.length === expected.length &&
+        crypto.timingSafeEqual(supplied, expected)
+      );
     } catch {
-      data = { raw: responseText };
+      return false;
     }
+  });
+
+  if (!valid) {
+    throw new OneGlobalError(
+      "Invalid 1GLOBAL webhook signature",
+      401
+    );
   }
 
-  if (!response.ok || !data || data.success === false) {
-    const error = new Error(
-      data?.message ||
-      data?.error ||
-      "Wiiline API request failed: HTTP " + response.status
+  try {
+    return JSON.parse(body);
+  } catch {
+    throw new OneGlobalError(
+      "Invalid webhook JSON",
+      400
+    );
+  }
+}
+
+function createOneGlobalClient() {
+  let accessToken = null;
+  let tokenExpiresAt = 0;
+
+  async function authenticate() {
+    if (
+      accessToken &&
+      Date.now() < tokenExpiresAt - 60000
+    ) {
+      return accessToken;
+    }
+
+    const clientId = requiredEnv("ONEGLOBAL_CLIENT_ID");
+    const clientSecret = requiredEnv("ONEGLOBAL_CLIENT_SECRET");
+
+    const body = new URLSearchParams({
+      grant_type: "client_credentials",
+      client_id: clientId,
+      client_secret: clientSecret
+    });
+
+    const response = await fetch(AUTH_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      body
+    });
+
+    const data = await response.json().catch(() => ({}));
+
+    if (!response.ok || !data.access_token) {
+      throw new OneGlobalError(
+        "1GLOBAL authentication failed",
+        response.status,
+        data
+      );
+    }
+
+    accessToken = data.access_token;
+
+    tokenExpiresAt =
+      Date.now() + (Number(data.expires_in) || 300) * 1000;
+
+    return accessToken;
+  }
+
+  async function request(path, options = {}) {
+    const token = await authenticate();
+
+    const headers = {
+      Authorization: `Bearer ${token}`,
+      Accept: "application/hal+json,application/problem+json",
+      "Correlation-Id": correlationId(),
+      ...options.headers
+    };
+
+    if (options.body !== undefined) {
+      headers["Content-Type"] = "application/json";
+    }
+
+    const response = await fetch(
+      `${API_BASE_URL}${path}`,
+      {
+        method: options.method || "GET",
+        headers,
+        body:
+          options.body === undefined
+            ? undefined
+            : JSON.stringify(options.body),
+        signal: AbortSignal.timeout(30000)
+      }
     );
 
-    error.status = response.status;
-    error.response = data;
-    throw error;
+    const text = await response.text();
+
+    let data = null;
+
+    try {
+      data = text ? JSON.parse(text) : null;
+    } catch {
+      data = { raw: text };
+    }
+
+    if (!response.ok) {
+      throw new OneGlobalError(
+        data?.detail ||
+          data?.message ||
+          `1GLOBAL API request failed: ${response.status}`,
+        response.status,
+        data
+      );
+    }
+
+    return data;
   }
 
   return {
-    success: true,
-    status: response.status,
-    data
-  };
-}
+    authenticate,
 
-// List plans available to the authenticated account.
-function listPlans(options = {}) {
-  const query = new URLSearchParams();
+    // Retrieve available connectivity plans.
+    getProductOfferings() {
+      return request("/product-offerings");
+    },
 
-  query.set("plan_type", options.planType || "country");
+    getProductOffering(id) {
+      return request(
+        `/product-offerings/${encodeURIComponent(id)}`
+      );
+    },
 
-  if (options.filter) query.set("filter", options.filter);
-  if (options.planId) query.set("plan_id", options.planId);
+    // Create a customer account.
+    createAccount(accountData) {
+      return request("/accounts", {
+        method: "POST",
+        headers: {
+          "Idempotency-Key": idempotencyKey()
+        },
+        body: accountData
+      });
+    },
 
-  return request("/api/plans?" + query.toString());
-}
+    // Create an end-user subscriber.
+    createSubscriber(subscriberData) {
+      return request("/subscribers", {
+        method: "POST",
+        headers: {
+          "Idempotency-Key": idempotencyKey()
+        },
+        body: subscriberData
+      });
+    },
 
-// Retrieve a specific plan.
-function getPlan(planId) {
-  if (!planId) throw new Error("Plan ID is required");
+    // Request an eSIM activation.
+    createEsimOrder({
+      subscriberId,
+      productOfferingId,
+      purchaseLocation = "KE"
+    }) {
+      if (!subscriberId || !productOfferingId) {
+        throw new Error(
+          "subscriberId and productOfferingId are required"
+        );
+      }
 
-  return request(
-    "/api/plans/" + encodeURIComponent(planId)
-  );
-}
+      return request("/orders", {
+        method: "POST",
+        headers: {
+          "Idempotency-Key": idempotencyKey()
+        },
+        body: {
+          type: "activate_subscription",
+          subscriber_id: subscriberId,
+          purchase_location: purchaseLocation,
+          sim_profile: {
+            sim_type: "esim"
+          },
+          products: {
+            plan: {
+              product_offering_id: productOfferingId
+            }
+          }
+        }
+      });
+    },
 
-// Issue an eSIM using a plan from Wiiline's catalogue.
-function issueEsim({
-  planId,
-  count = 1,
-  iccid,
-  idempotencyKey
-} = {}) {
-  if (!planId) throw new Error("Plan ID is required");
+    // Check asynchronous provisioning progress.
+    getOrder(orderId) {
+      return request(
+        `/orders/${encodeURIComponent(orderId)}`
+      );
+    },
 
-  if (!Number.isInteger(count) || count < 1 || count > 10) {
-    throw new Error("eSIM count must be between 1 and 10");
-  }
+    // Retrieve subscription details.
+    getSubscription(subscriptionId) {
+      return request(
+        `/subscriptions/${encodeURIComponent(subscriptionId)}`
+      );
+    },
 
-  if (iccid && count !== 1) {
-    throw new Error("Existing eSIM top-up requires count 1");
-  }
+    // Temporarily suspend connectivity.
+    deactivateSubscription(subscriptionId) {
+      return request(
+        `/subscriptions/${encodeURIComponent(subscriptionId)}/deactivate`,
+        { method: "POST", body: {} }
+      );
+    },
 
-  const headers = {};
-
-  if (idempotencyKey) {
-    headers["Idempotency-Key"] = idempotencyKey;
-  }
-
-  return request("/api/esim/issue", {
-    method: "POST",
-    headers,
-    body: {
-      plan_id: planId,
-      count,
-      ...(iccid ? { iccid } : {})
+    // Restore suspended connectivity.
+    resumeSubscription(subscriptionId) {
+      return request(
+        `/subscriptions/${encodeURIComponent(subscriptionId)}/resume`,
+        { method: "POST", body: {} }
+      );
     }
-  });
-}
-
-// Retrieve eSIM status, dates and usage.
-function getEsimInfo(iccid) {
-  if (!iccid) throw new Error("ICCID is required");
-
-  return request(
-    "/api/esim/info?iccid=" + encodeURIComponent(iccid)
-  );
-}
-
-// Retrieve available top-up options.
-function checkTopup(iccid) {
-  if (!iccid) throw new Error("ICCID is required");
-
-  return request(
-    "/api/esim/topup-check?iccid=" + encodeURIComponent(iccid)
-  );
-}
-
-// Renew an existing eSIM.
-function renewEsim({ iccid, planId } = {}) {
-  if (!iccid) throw new Error("ICCID is required");
-  if (!planId) throw new Error("Plan ID is required");
-
-  return request("/api/esim/renew", {
-    method: "POST",
-    body: {
-      iccid,
-      plan_id: planId
-    }
-  });
-}
-
-// Retrieve a previous order.
-function getOrder(orderUuid) {
-  if (!orderUuid) throw new Error("Order UUID is required");
-
-  return request(
-    "/api/esim/order/" + encodeURIComponent(orderUuid)
-  );
-}
-
-function getReadiness() {
-  const config = inspectConfig();
-
-  let status = "missing_credentials";
-
-  if (!config.baseUrlValid) {
-    status = "invalid_base_url";
-  } else if (config.credentialsConfigured) {
-    status = "configuration_ready";
-  }
-
-  return {
-    providerId: "b2b-wiiline",
-    mode: "integration_scaffold",
-    status,
-    baseUrlConfigured: config.baseUrlConfigured,
-    baseUrlValid: config.baseUrlValid,
-    credentialsConfigured: config.credentialsConfigured,
-    authenticationVerified: false,
-    connectionVerified: false,
-    liveAccessVerified: false
   };
 }
 
 module.exports = {
-  request,
-  listPlans,
-  getPlan,
-  issueEsim,
-  getEsimInfo,
-  checkTopup,
-  renewEsim,
-  getOrder,
-  getReadiness
+  createOneGlobalClient,
+  verifyWebhook,
+  OneGlobalError
 };
-                               
