@@ -1,3 +1,4 @@
+"use strict";
 
 const registry = require("./provider-registry");
 const capabilities = require("./provider-capabilities");
@@ -29,15 +30,12 @@ function evaluateProvider(providerId) {
     technology: details.technology,
     partnership: provider.partnership,
     requirements: details.capabilities,
-
     totalRequirements: assessment.totalRequirements,
     confirmedRequirements: assessment.confirmedRequirements,
     outstandingRequirements: assessment.outstandingRequirements,
-
     partnershipEstablished,
     technicalRequirementsVerified,
     integrationReady,
-
     decision: integrationReady
       ? "eligible_for_integration_review"
       : "research_required"
@@ -45,14 +43,14 @@ function evaluateProvider(providerId) {
 }
 
 function compareProviders() {
-  return registry.getAllProviders().map(
-    provider => evaluateProvider(provider.id)
-  );
+  return registry.getAllProviders()
+    .map(provider => evaluateProvider(provider.id))
+    .filter(Boolean);
 }
 
 function getRecommendedProvider() {
   return compareProviders().find(
-    provider => provider && provider.integrationReady
+    provider => provider.integrationReady
   ) || null;
 }
 
@@ -63,18 +61,16 @@ function selectProvider(assessment) {
 
   const provider = evaluateProvider(assessment.providerId);
 
-  if (!provider || !provider.integrationReady) {
-    return null;
-  }
-
-  return provider;
+  return provider && provider.integrationReady
+    ? provider
+    : null;
 }
 
 function getB2BProviders() {
   return compareProviders().filter(
     provider =>
-      provider &&
-      provider.providerType === "mobile_operator"
+      provider.providerType === "mobile_operator" ||
+      provider.providerType === "mvna_esim"
   );
 }
 
@@ -85,4 +81,3 @@ module.exports = {
   selectProvider,
   getB2BProviders
 };
-      
