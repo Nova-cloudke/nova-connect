@@ -9,9 +9,6 @@ const {
 } = require("./oneglobal-client");
 
 const ONEGLOBAL_PROVIDER_ID = "1global";
-
-// Temporary compatibility with the old registry ID.
-// Remove this alias when provider-registry.js is updated.
 const LEGACY_PROVIDER_ID = "b2b-wiiline";
 
 function createProvider(providerId) {
@@ -58,7 +55,6 @@ function createProvider(providerId) {
     regulatory: providerInfo.regulatory,
 
     mode: adapter.MODE,
-
     provider: adapter,
 
     integrationClient: isOneGlobal
@@ -68,10 +64,11 @@ function createProvider(providerId) {
     integrationReadiness: isOneGlobal
       ? {
           provider: "1GLOBAL",
+          mode: "integration_scaffold",
           status: "credentials_required",
           authenticationVerified: false,
           connectionVerified: false,
-          liveInternetVerified: false
+          liveAccessVerified: false
         }
       : null
   };
