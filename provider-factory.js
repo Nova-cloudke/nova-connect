@@ -4,12 +4,12 @@
 const registry = require("./provider-registry");
 const adapter = require("./provider-adapter");
 const contract = require("./provider-contract");
+
 const {
   createOneGlobalClient
 } = require("./oneglobal-client");
 
 const ONEGLOBAL_PROVIDER_ID = "1global";
-const LEGACY_PROVIDER_ID = "b2b-wiiline";
 
 function createProvider(providerId) {
   const providerInfo = registry.getProvider(providerId);
@@ -40,8 +40,7 @@ function createProvider(providerId) {
   }
 
   const isOneGlobal =
-    providerInfo.id === ONEGLOBAL_PROVIDER_ID ||
-    providerInfo.id === LEGACY_PROVIDER_ID;
+    providerInfo.id === ONEGLOBAL_PROVIDER_ID;
 
   return {
     providerId: providerInfo.id,
