@@ -1,61 +1,119 @@
 
 "use strict";
 
-const assert = require("node:assert/strict");
-const capabilities = require("./provider-capabilities");
+const capabilities = {
+  "safaricom": {
+    providerId: "safaricom",
+    providerName: "Safaricom",
+    technology: "Mobile Network",
+    capabilities: {
+      kenyaCoverage: "unknown",
+      wholesaleInternet: "unknown",
+      compatiblePhoneList: "unknown",
+      publicIntegrationAPI: "unknown",
+      automaticActivation: "unknown",
+      subscriberProvisioning: "unknown",
+      usageTrackingAPI: "unknown",
+      commercialPartnership: "in_discussion",
+      kenyaRegulatoryApproval: "needs_verification",
+      wholesalePricing: "unknown"
+    }
+  },
 
-console.log("Testing Provider Capabilities...");
+  "airtel": {
+    providerId: "airtel",
+    providerName: "Airtel",
+    technology: "Mobile Network",
+    capabilities: {
+      kenyaCoverage: "unknown",
+      wholesaleInternet: "unknown",
+      compatiblePhoneList: "unknown",
+      publicIntegrationAPI: "unknown",
+      automaticActivation: "unknown",
+      subscriberProvisioning: "unknown",
+      usageTrackingAPI: "unknown",
+      commercialPartnership: "follow_up_required",
+      kenyaRegulatoryApproval: "needs_verification",
+      wholesalePricing: "unknown"
+    }
+  },
 
-const expectedIds = [
-  "safaricom",
-  "airtel",
-  "1global",
-  "ast-spacemobile",
-  "starlink-direct-to-cell"
-];
+  "1global": {
+    providerId: "1global",
+    providerName: "1GLOBAL",
+    technology: "eSIM",
+    capabilities: {
+      kenyaCoverage: "unknown",
+      wholesaleInternet: "unknown",
+      compatiblePhoneList: "unknown",
+      publicIntegrationAPI: "unverified",
+      automaticActivation: "unverified",
+      subscriberProvisioning: "unverified",
+      usageTrackingAPI: "unverified",
+      commercialPartnership: "not_established",
+      kenyaRegulatoryApproval: "needs_verification",
+      wholesalePricing: "unknown"
+    }
+  },
 
-const all = capabilities.getAllCapabilities();
+  "ast-spacemobile": {
+    providerId: "ast-spacemobile",
+    providerName: "AST SpaceMobile",
+    technology: "Direct-to-Device Satellite",
+    capabilities: {
+      directToDevice: "documented",
+      ordinaryPhoneConnection: "documented",
+      kenyaCoverage: "unknown",
+      compatiblePhoneList: "unknown",
+      publicIntegrationAPI: "unknown",
+      automaticActivation: "unknown",
+      subscriberProvisioning: "unknown",
+      usageTrackingAPI: "unknown",
+      commercialPartnership: "needs_verification",
+      kenyaRegulatoryApproval: "unknown",
+      wholesalePricing: "unknown"
+    }
+  },
 
-assert.equal(all.length, 5);
+  "starlink-direct-to-cell": {
+    providerId: "starlink-direct-to-cell",
+    providerName: "Starlink Direct to Cell",
+    technology: "Direct-to-Device Satellite",
+    capabilities: {
+      directToDevice: "documented",
+      ordinaryPhoneConnection: "documented",
+      kenyaCoverage: "unknown",
+      compatiblePhoneList: "unknown",
+      publicIntegrationAPI: "unknown",
+      automaticActivation: "unknown",
+      subscriberProvisioning: "unknown",
+      usageTrackingAPI: "unknown",
+      commercialPartnership: "needs_verification",
+      kenyaRegulatoryApproval: "unknown",
+      wholesalePricing: "unknown"
+    }
+  }
+};
 
-for (const id of expectedIds) {
-  const result = capabilities.getCapabilities(id);
-
-  assert.ok(result, `Missing capabilities for ${id}`);
-  assert.equal(result.providerId, id);
-  assert.ok(result.capabilities);
-  assert.equal(
-    typeof result.capabilities.kenyaCoverage,
-    "string"
-  );
+function getCapabilities(providerId) {
+  return capabilities[providerId] || null;
 }
 
-const oneGlobal = capabilities.getCapabilities("1global");
+function getAllCapabilities() {
+  return Object.values(capabilities);
+}
 
-assert.equal(oneGlobal.providerName, "1GLOBAL");
-assert.equal(
-  oneGlobal.capabilities.commercialPartnership,
-  "not_established"
-);
-assert.equal(
-  oneGlobal.capabilities.publicIntegrationAPI,
-  "unverified"
-);
+function getCapabilityStatus(providerId, capabilityName) {
+  const provider = getCapabilities(providerId);
 
-assert.equal(
-  capabilities.getCapabilityStatus("1global", "kenyaCoverage"),
-  "unknown"
-);
+  if (!provider) return null;
 
-assert.equal(
-  capabilities.getCapabilities("unknown-provider"),
-  null
-);
+  return provider.capabilities[capabilityName] || null;
+}
 
-assert.equal(
-  capabilities.getCapabilityStatus("unknown-provider", "kenyaCoverage"),
-  null
-);
-
-console.log("All provider capability tests passed.");
-  
+module.exports = {
+  getCapabilities,
+  getAllCapabilities,
+  getCapabilityStatus
+};
+      
