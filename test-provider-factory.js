@@ -1,4 +1,6 @@
 
+"use strict";
+
 const assert = require("node:assert/strict");
 const factory = require("./provider-factory");
 
@@ -11,7 +13,7 @@ assert.equal(providers.length, 5);
 const expectedIds = [
   "safaricom",
   "airtel",
-  "b2b-wiiline",
+  "1global",
   "ast-spacemobile",
   "starlink-direct-to-cell"
 ];
@@ -25,9 +27,21 @@ for (const id of expectedIds) {
   assert.equal(result.mode, "simulation");
 }
 
+// Verify 1GLOBAL integration remains a scaffold
+const oneGlobal = factory.createProvider("1global");
+
+assert.ok(oneGlobal.integrationClient);
+assert.equal(oneGlobal.integrationReadiness.provider, "1GLOBAL");
+assert.equal(oneGlobal.integrationReadiness.mode, "integration_scaffold");
+assert.equal(oneGlobal.integrationReadiness.authenticationVerified, false);
+assert.equal(oneGlobal.integrationReadiness.connectionVerified, false);
+assert.equal(oneGlobal.integrationReadiness.liveAccessVerified, false);
+
 assert.throws(
   () => factory.createProvider("unknown-provider"),
   /Unsupported provider/
 );
 
 console.log("All provider factory tests passed.");
+
+ 
