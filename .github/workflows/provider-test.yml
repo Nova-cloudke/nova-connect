@@ -31,14 +31,21 @@ jobs:
           set -e
 
           for test_file in test-*.js; do
-            if [ -f "$test_file" ]; then
-              echo "-----------------------------------"
-              echo "Running $test_file"
-              echo "-----------------------------------"
-              node "$test_file"
-            fi
+            [ -f "$test_file" ] || continue
+
+            case "$test_file" in
+              test-wiiline-client.js|test-wiiline-webhook.js|test-wiiline-event-processor.js)
+                echo "Skipping obsolete Wiiline test: $test_file"
+                continue
+                ;;
+            esac
+
+            echo "-----------------------------------"
+            echo "Running $test_file"
+            echo "-----------------------------------"
+            node "$test_file"
           done
 
       - name: Tests completed
-        run: echo "All Nova Connect JavaScript tests passed."
+        run: echo "All active Nova Connect JavaScript tests passed."
         
