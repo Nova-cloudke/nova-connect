@@ -1,9 +1,12 @@
 
+"use strict";
+
 const assert = require("node:assert/strict");
 const bridge = require("./provider-connection-bridge");
 
 console.log("Testing Provider Connection Bridge...");
 
+// Provider ID is required
 assert.throws(
   () => bridge.requestProviderConnection({
     customer: { phone: "+254700000000" },
@@ -12,6 +15,7 @@ assert.throws(
   /Provider ID is required/
 );
 
+// Customer phone is required
 assert.throws(
   () => bridge.requestProviderConnection({
     providerId: "safaricom",
@@ -21,6 +25,7 @@ assert.throws(
   /Customer phone number is required/
 );
 
+// Package code is required
 assert.throws(
   () => bridge.requestProviderConnection({
     providerId: "safaricom",
@@ -30,25 +35,39 @@ assert.throws(
   /Package code is required/
 );
 
-let wiilineError;
+// 1GLOBAL must remain blocked until its integration is verified
+let oneGlobalError;
 
 try {
   bridge.requestProviderConnection({
-    providerId: "b2b-wiiline",
+    providerId: "1global",
     customer: { phone: "+254700000000" },
     packageCode: "1h"
   });
 } catch (error) {
-  wiilineError = error;
+  oneGlobalError = error;
 }
 
-assert.ok(wiilineError);
-assert.equal(wiilineError.code, "integration_not_ready");
-assert.equal(wiilineError.readiness.mode, "integration_scaffold");
-assert.equal(wiilineError.readiness.authenticationVerified, false);
-assert.equal(wiilineError.readiness.connectionVerified, false);
-assert.equal(wiilineError.readiness.liveAccessVerified, false);
+assert.ok(oneGlobalError);
+assert.equal(oneGlobalError.code, "integration_not_ready");
+assert.equal(
+  oneGlobalError.readiness.mode,
+  "integration_scaffold"
+);
+assert.equal(
+  oneGlobalError.readiness.authenticationVerified,
+  false
+);
+assert.equal(
+  oneGlobalError.readiness.connectionVerified,
+  false
+);
+assert.equal(
+  oneGlobalError.readiness.liveAccessVerified,
+  false
+);
 
+// Safaricom remains simulation-only
 const result = bridge.requestProviderConnection({
   providerId: "safaricom",
   customer: { phone: "+254700000000" },
@@ -61,6 +80,7 @@ assert.equal(result.providerService.internetAccess, false);
 assert.equal(result.providerService.providerConfirmed, false);
 assert.equal(result.providerService.activationAllowed, false);
 
+// Link connection
 const serviceId = result.providerService.serviceId;
 
 const linked = bridge.linkConnection(
@@ -70,10 +90,13 @@ const linked = bridge.linkConnection(
 
 assert.equal(linked.connectionId, "TEST-CONNECTION-1");
 
+// Retrieve connection
 const fetched = bridge.getProviderConnection(serviceId);
+
 assert.equal(fetched.connectionId, "TEST-CONNECTION-1");
 assert.ok(fetched.adapterService);
 
+// Disconnect connection
 const disconnected =
   bridge.disconnectProviderConnection(serviceId);
 
