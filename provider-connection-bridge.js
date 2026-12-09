@@ -1,11 +1,15 @@
 
+"use strict";
+
 const factory = require("./provider-factory");
 
 const providerServices = new Map();
 const MODE = "simulation";
 
 function requestProviderConnection({ providerId, customer, packageCode }) {
-  if (!providerId) throw new Error("Provider ID is required");
+  if (!providerId) {
+    throw new Error("Provider ID is required");
+  }
 
   if (!customer || !customer.phone) {
     throw new Error("Customer phone number is required");
@@ -17,15 +21,17 @@ function requestProviderConnection({ providerId, customer, packageCode }) {
 
   const providerConfig = factory.createProvider(providerId);
 
-  // Wiiline must not use the generic simulation adapter.
-  // Its real API contract and partner credentials are not yet verified.
+  // Block real activation until the provider integration is verified.
   if (providerConfig.integrationClient) {
     const error = new Error(
-      "Wiiline integration is not ready. A verified partner API contract and credentials are required before activation."
+      providerConfig.providerName +
+      " integration is not ready. Verified API credentials, " +
+      "network connectivity and activation capabilities are required."
     );
 
     error.code = "integration_not_ready";
     error.readiness = providerConfig.integrationReadiness || null;
+
     throw error;
   }
 
@@ -93,7 +99,9 @@ function linkConnection(serviceId, connectionId) {
 function getProviderConnection(serviceId) {
   const service = providerServices.get(serviceId);
 
-  if (!service) return null;
+  if (!service) {
+    return null;
+  }
 
   const providerConfig = factory.createProvider(
     service.providerId
@@ -146,4 +154,4 @@ module.exports = {
   getProviderConnection,
   disconnectProviderConnection
 };
-  
+    
