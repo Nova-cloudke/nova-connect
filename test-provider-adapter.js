@@ -1,4 +1,6 @@
 
+"use strict";
+
 const assert = require("node:assert/strict");
 const provider = require("./provider-adapter");
 
@@ -14,9 +16,9 @@ assert.equal(safaricom.name, "Safaricom");
 const airtel = provider.getProvider("airtel");
 assert.equal(airtel.name, "Airtel");
 
-// 3. B2B Wiiline lookup
-const wiiline = provider.getProvider("b2b-wiiline");
-assert.equal(wiiline.name, "B2B Wiiline");
+// 3. 1GLOBAL lookup
+const oneGlobal = provider.getProvider("1global");
+assert.equal(oneGlobal.name, "1GLOBAL");
 
 // 4. Unknown provider
 assert.throws(
