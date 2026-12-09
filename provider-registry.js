@@ -1,4 +1,6 @@
 
+"use strict";
+
 /**
  * NOVA CONNECT
  * Network Provider Registry
@@ -41,9 +43,9 @@ const providers = [
     regulatory: "verification_required"
   },
   {
-    id: "b2b-wiiline",
-    name: "B2B Wiiline",
-    role: "alternative",
+    id: "1global",
+    name: "1GLOBAL",
+    role: "primary_esim_partner_candidate",
     providerType: "mvna_esim",
     technology: "eSIM",
     networkType: "Mobile Virtual Network",
@@ -100,12 +102,15 @@ function getProvider(providerId) {
 
 function getProvidersByTechnology(technology) {
   return providers.filter(
-    provider => provider.technology.toLowerCase() === technology.toLowerCase()
+    provider =>
+      provider.technology.toLowerCase() === technology.toLowerCase()
   );
 }
 
 function getProvidersByType(providerType) {
-  return providers.filter(provider => provider.providerType === providerType);
+  return providers.filter(
+    provider => provider.providerType === providerType
+  );
 }
 
 function getProviderCount() {
