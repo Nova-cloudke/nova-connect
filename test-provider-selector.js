@@ -25,7 +25,14 @@ assert.equal(
   null
 );
 
-// 5. No recommendation while requirements are unverified
+// 5. 1GLOBAL is included in B2B providers
+assert.ok(
+  selector.getB2BProviders().some(
+    provider => provider.providerId === "1global"
+  )
+);
+
+// 6. No recommendation while requirements are unverified
 assert.equal(selector.getRecommendedProvider(), null);
 
-console.log("All 5 provider selector checks passed.");
+console.log("All provider selector checks passed.");
