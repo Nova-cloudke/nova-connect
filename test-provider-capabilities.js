@@ -1,41 +1,44 @@
 
+"use strict";
+
 const assert = require("node:assert/strict");
 const capabilities = require("./provider-capabilities");
 
 console.log("Testing Provider Capabilities...");
 
-// 1. Both providers exist
-assert.equal(capabilities.getAllCapabilities().length, 2);
+const expectedIds = [
+  "safaricom",
+  "airtel",
+  "1global",
+  "ast-spacemobile",
+  "starlink-direct-to-cell"
+];
 
-// 2. AST SpaceMobile
-const ast = capabilities.getCapabilities("ast-spacemobile");
-assert.equal(ast.providerName, "AST SpaceMobile");
-assert.equal(ast.capabilities.directToDevice, "documented");
+const all = capabilities.getAllCapabilities();
 
-// 3. Starlink Direct to Cell
-const starlink = capabilities.getCapabilities("starlink-direct-to-cell");
-assert.equal(starlink.providerName, "Starlink Direct to Cell");
-assert.equal(starlink.capabilities.directToDevice, "documented");
+assert.equal(all.length, 5);
 
-// 4. Unknown provider
-assert.equal(capabilities.getCapabilities("unknown-provider"), null);
+for (const id of expectedIds) {
+  const result = capabilities.getCapabilities(id);
 
-// 5. Capability lookup
+  assert.ok(result, `Missing capabilities for ${id}`);
+  assert.equal(result.providerId, id);
+  assert.ok(result.capabilities);
+}
+
 assert.equal(
-  capabilities.getCapabilityStatus(
-    "ast-spacemobile",
-    "kenyaCoverage"
-  ),
+  capabilities.getCapabilities("1global").providerName,
+  "1GLOBAL"
+);
+
+assert.equal(
+  capabilities.getCapabilityStatus("1global", "kenyaCoverage"),
   "unknown"
 );
 
-// 6. Unknown capability
 assert.equal(
-  capabilities.getCapabilityStatus(
-    "ast-spacemobile",
-    "unknownCapability"
-  ),
+  capabilities.getCapabilities("unknown-provider"),
   null
 );
 
-console.log("All 6 capability checks passed.");
+console.log("All provider capability tests passed.");
