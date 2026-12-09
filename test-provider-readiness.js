@@ -26,7 +26,14 @@ assert.equal(starlink.decision, "not_ready");
 assert.ok(ast.outstandingRequirements.length > 0);
 assert.ok(starlink.outstandingRequirements.length > 0);
 
-// 5. Unknown provider
+// 5. 1GLOBAL
+const oneGlobal = readiness.assessProvider("1global");
+assert.equal(oneGlobal.providerName, "1GLOBAL");
+assert.equal(oneGlobal.totalRequirements, 9);
+assert.equal(oneGlobal.connectionReady, false);
+assert.equal(oneGlobal.decision, "not_ready");
+
+// 6. Unknown provider
 assert.equal(
   readiness.assessProvider("unknown-provider"),
   null
