@@ -1,10 +1,18 @@
 
+"use strict";
+
 const registry = require("./provider-registry");
 const adapter = require("./provider-adapter");
 const contract = require("./provider-contract");
-const wiilineClient = require("./wiiline-client");
+const {
+  createOneGlobalClient
+} = require("./oneglobal-client");
 
-const WIILINE_PROVIDER_ID = "b2b-wiiline";
+const ONEGLOBAL_PROVIDER_ID = "1global";
+
+// Temporary compatibility with the old registry ID.
+// Remove this alias when provider-registry.js is updated.
+const LEGACY_PROVIDER_ID = "b2b-wiiline";
 
 function createProvider(providerId) {
   const providerInfo = registry.getProvider(providerId);
@@ -34,7 +42,9 @@ function createProvider(providerId) {
     );
   }
 
-  const isWiiline = providerInfo.id === WIILINE_PROVIDER_ID;
+  const isOneGlobal =
+    providerInfo.id === ONEGLOBAL_PROVIDER_ID ||
+    providerInfo.id === LEGACY_PROVIDER_ID;
 
   return {
     providerId: providerInfo.id,
@@ -51,12 +61,18 @@ function createProvider(providerId) {
 
     provider: adapter,
 
-    integrationClient: isWiiline
-      ? wiilineClient
+    integrationClient: isOneGlobal
+      ? createOneGlobalClient()
       : null,
 
-    integrationReadiness: isWiiline
-      ? wiilineClient.getReadiness()
+    integrationReadiness: isOneGlobal
+      ? {
+          provider: "1GLOBAL",
+          status: "credentials_required",
+          authenticationVerified: false,
+          connectionVerified: false,
+          liveInternetVerified: false
+        }
       : null
   };
 }
