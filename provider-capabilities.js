@@ -1,10 +1,11 @@
 
+"use strict";
+
 const capabilities = {
   "safaricom": {
     providerId: "safaricom",
     providerName: "Safaricom",
     technology: "Mobile Network",
-
     capabilities: {
       kenyaCoverage: "unknown",
       wholesaleInternet: "unknown",
@@ -23,7 +24,6 @@ const capabilities = {
     providerId: "airtel",
     providerName: "Airtel",
     technology: "Mobile Network",
-
     capabilities: {
       kenyaCoverage: "unknown",
       wholesaleInternet: "unknown",
@@ -38,11 +38,28 @@ const capabilities = {
     }
   },
 
+  "1global": {
+    providerId: "1global",
+    providerName: "1GLOBAL",
+    technology: "eSIM",
+    capabilities: {
+      kenyaCoverage: "unknown",
+      wholesaleInternet: "unknown",
+      compatiblePhoneList: "unknown",
+      publicIntegrationAPI: "unverified",
+      automaticActivation: "unverified",
+      subscriberProvisioning: "unverified",
+      usageTrackingAPI: "unverified",
+      commercialPartnership: "not_established",
+      kenyaRegulatoryApproval: "needs_verification",
+      wholesalePricing: "unknown"
+    }
+  },
+
   "ast-spacemobile": {
     providerId: "ast-spacemobile",
     providerName: "AST SpaceMobile",
     technology: "Direct-to-Device Satellite",
-
     capabilities: {
       directToDevice: "documented",
       ordinaryPhoneConnection: "documented",
@@ -62,7 +79,6 @@ const capabilities = {
     providerId: "starlink-direct-to-cell",
     providerName: "Starlink Direct to Cell",
     technology: "Direct-to-Device Satellite",
-
     capabilities: {
       directToDevice: "documented",
       ordinaryPhoneConnection: "documented",
@@ -84,11 +100,7 @@ function getCapabilities(providerId) {
 }
 
 function getAllCapabilities() {
-  return Object.values(capabilities).filter(
-    provider =>
-      provider.providerId === "ast-spacemobile" ||
-      provider.providerId === "starlink-direct-to-cell"
-  ); 
+  return Object.values(capabilities);
 }
 
 function getCapabilityStatus(providerId, capabilityName) {
