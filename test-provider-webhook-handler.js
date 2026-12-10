@@ -34,6 +34,44 @@ function makeVerifier(result) {
   };
 }
 
+// Test-only event store. Production must use atomic database storage.
+function makeTestEventStore() {
+  const events = new Map();
+
+  return {
+    async claimEvent(providerId, eventId, connectionId) {
+      const key = providerId + ":" + eventId;
+
+      if (events.has(key)) return false;
+
+      events.set(key, {
+        providerId,
+        eventId,
+        connectionId,
+        status: "claimed"
+      });
+
+      return true;
+    },
+
+    async markProcessed(providerId, eventId, result) {
+      const key = providerId + ":" + eventId;
+      const record = events.get(key);
+
+      if (!record) {
+        throw new Error("Event was not claimed");
+      }
+
+      record.status = "processed";
+      record.result = result;
+    },
+
+    async releaseEvent(providerId, eventId) {
+      events.delete(providerId + ":" + eventId);
+    }
+  };
+}
+
 function makeVerifiedEvent(connectionId, eventId) {
   return {
     signatureVerified: true,
@@ -53,7 +91,7 @@ async function runTests() {
   console.log("Testing Provider Webhook Handler");
   console.log("-----------------------------------");
 
-  // 1. Unknown provider must be rejected.
+  // 1. Unknown provider.
   {
     const handler = createProviderWebhookHandler({
       verifiers: {}
@@ -70,7 +108,7 @@ async function runTests() {
     );
   }
 
-  // 2. Missing verifier must be rejected.
+  // 2. Missing verifier.
   {
     const handler = createProviderWebhookHandler({
       verifiers: {}
@@ -87,7 +125,7 @@ async function runTests() {
     );
   }
 
-  // 3. Missing raw request data must be rejected.
+  // 3. Missing raw request data.
   {
     const handler = createProviderWebhookHandler({
       verifiers: {
@@ -99,10 +137,7 @@ async function runTests() {
       }
     });
 
-    const result = await handler.processWebhook(
-      "1global",
-      {}
-    );
+    const result = await handler.processWebhook("1global", {});
 
     check(
       result.code === "invalid_request",
@@ -110,7 +145,7 @@ async function runTests() {
     );
   }
 
-  // 4. Invalid signature must be rejected.
+  // 4. Invalid signature.
   {
     const handler = createProviderWebhookHandler({
       verifiers: {
@@ -133,7 +168,7 @@ async function runTests() {
     );
   }
 
-  // 5. Unverified provider account must be rejected.
+  // 5. Unverified provider account.
   {
     const handler = createProviderWebhookHandler({
       verifiers: {
@@ -156,7 +191,7 @@ async function runTests() {
     );
   }
 
-  // 6. Missing normalized event must be rejected.
+  // 6. Missing normalized event.
   {
     const handler = createProviderWebhookHandler({
       verifiers: {
@@ -178,7 +213,7 @@ async function runTests() {
     );
   }
 
-  // 7. Provider identity mismatch must be rejected.
+  // 7. Provider identity mismatch.
   {
     const handler = createProviderWebhookHandler({
       verifiers: {
@@ -207,15 +242,12 @@ async function runTests() {
     );
   }
 
-  // 8. Non-existent connection must be rejected.
+  // 8. Unknown connection.
   {
     const handler = createProviderWebhookHandler({
       verifiers: {
         "1global": makeVerifier(
-          makeVerifiedEvent(
-            "missing-connection",
-            "missing-event"
-          )
+          makeVerifiedEvent("missing-connection", "missing-event")
         )
       }
     });
@@ -231,22 +263,16 @@ async function runTests() {
     );
   }
 
-  // 9. Connection belonging to another provider must be rejected.
+  // 9. Connection owned by another provider.
   {
     const connectionId = "webhook-wrong-owner-test";
 
-    connectionManager.createConnection(
-      connectionId,
-      "airtel"
-    );
+    connectionManager.createConnection(connectionId, "airtel");
 
     const handler = createProviderWebhookHandler({
       verifiers: {
         "1global": makeVerifier(
-          makeVerifiedEvent(
-            connectionId,
-            "wrong-owner-event"
-          )
+          makeVerifiedEvent(connectionId, "wrong-owner-event")
         )
       }
     });
@@ -262,20 +288,13 @@ async function runTests() {
     );
   }
 
-  // 10. Non-connected provider status must be rejected.
+  // 10. Provider has not confirmed connection.
   {
     const connectionId = "webhook-pending-test";
 
-    connectionManager.createConnection(
-      connectionId,
-      "1global"
-    );
+    connectionManager.createConnection(connectionId, "1global");
 
-    const event = makeVerifiedEvent(
-      connectionId,
-      "pending-event"
-    );
-
+    const event = makeVerifiedEvent(connectionId, "pending-event");
     event.event.status = "pending";
 
     const handler = createProviderWebhookHandler({
@@ -295,14 +314,11 @@ async function runTests() {
     );
   }
 
-  // 11. Invalid timestamps must be rejected.
+  // 11. Invalid timestamp.
   {
     const connectionId = "webhook-invalid-time-test";
 
-    connectionManager.createConnection(
-      connectionId,
-      "1global"
-    );
+    connectionManager.createConnection(connectionId, "1global");
 
     const event = makeVerifiedEvent(
       connectionId,
@@ -328,14 +344,11 @@ async function runTests() {
     );
   }
 
-  // 12. A valid verified event must confirm the connection.
+  // 12. Valid verified event confirms the matching connection.
   {
     const connectionId = "webhook-valid-confirmation-test";
 
-    connectionManager.createConnection(
-      connectionId,
-      "1global"
-    );
+    connectionManager.createConnection(connectionId, "1global");
 
     const event = makeVerifiedEvent(
       connectionId,
@@ -345,7 +358,8 @@ async function runTests() {
     const handler = createProviderWebhookHandler({
       verifiers: {
         "1global": makeVerifier(event)
-      }
+      },
+      eventStore: makeTestEventStore()
     });
 
     const result = await handler.processWebhook(
@@ -363,14 +377,11 @@ async function runTests() {
     );
   }
 
-  // 13. Repeated event must not confirm the connection twice.
+  // 13. Duplicate event is not processed twice.
   {
     const connectionId = "webhook-duplicate-test";
 
-    connectionManager.createConnection(
-      connectionId,
-      "1global"
-    );
+    connectionManager.createConnection(connectionId, "1global");
 
     const event = makeVerifiedEvent(
       connectionId,
@@ -380,7 +391,8 @@ async function runTests() {
     const handler = createProviderWebhookHandler({
       verifiers: {
         "1global": makeVerifier(event)
-      }
+      },
+      eventStore: makeTestEventStore()
     });
 
     const first = await handler.processWebhook(
@@ -401,15 +413,11 @@ async function runTests() {
     );
   }
 
-  // 14. Client-supplied verification flags cannot bypass
-  // the server-side verifier.
+  // 14. Client-supplied flags cannot bypass verification.
   {
     const connectionId = "webhook-client-flags-test";
 
-    connectionManager.createConnection(
-      connectionId,
-      "1global"
-    );
+    connectionManager.createConnection(connectionId, "1global");
 
     const handler = createProviderWebhookHandler({
       verifiers: {
@@ -446,7 +454,7 @@ async function runTests() {
   }
 
   console.log("-----------------------------------");
-  console.log(`All ${checks} provider webhook checks passed.`);
+  console.log(\`All \${checks} provider webhook checks passed.\`);
   console.log("-----------------------------------");
 }
 
@@ -455,4 +463,4 @@ runTests().catch(error => {
   console.error(error);
   process.exitCode = 1;
 });
-  
+        
