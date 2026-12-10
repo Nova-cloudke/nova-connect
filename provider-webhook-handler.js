@@ -1,501 +1,330 @@
 
 "use strict";
 
-const assert = require("assert");
-
-const {
-  createProviderWebhookHandler
-} = require("./provider-webhook-handler");
+/**
+ * NOVA CONNECT
+ * Provider Webhook Handler
+ *
+ * Persistent event storage is mandatory.
+ *
+ * Required eventStore methods:
+ * - claimEvent(providerId, eventId, connectionId)
+ * - markProcessed(providerId, eventId, result)
+ * - releaseEvent(providerId, eventId)
+ *
+ * claimEvent MUST use an atomic database insert protected by
+ * UNIQUE(provider_id, event_id).
+ *
+ * No in-memory production fallback is permitted.
+ */
 
 const connectionManager = require("./connection-state-manager");
+const registry = require("./provider-registry");
 
-let checks = 0;
-
-function check(condition, message) {
-  assert.strictEqual(condition, true, message);
-  checks++;
-  console.log("PASS:", message);
-}
-
-function makeRequest() {
+function error(code, message) {
   return {
-    rawBody: Buffer.from('{"event":"provider.test"}'),
-    headers: {
-      "content-type": "application/json"
-    }
+    success: false,
+    code,
+    message
   };
 }
 
-function makeVerifier(result) {
-  return {
-    async verifyWebhook() {
-      return result;
-    }
-  };
+function validString(value) {
+  return (
+    typeof value === "string" &&
+    value.trim().length > 0
+  );
 }
 
-// Test-only event store.
-// Production must use persistent database storage.
-function makeTestEventStore() {
-  const events = new Map();
+function createProviderWebhookHandler(options = {}) {
+  const verifiers = options.verifiers || {};
+  const eventStore = options.eventStore;
 
-  return {
-    async claimEvent(providerId, eventId, connectionId) {
-      const key = `${providerId}:${eventId}`;
+  function validateStore() {
+    return Boolean(
+      eventStore &&
+      typeof eventStore.claimEvent === "function" &&
+      typeof eventStore.markProcessed === "function" &&
+      typeof eventStore.releaseEvent === "function"
+    );
+  }
 
-      if (events.has(key)) {
-        return false;
-      }
+  async function processWebhook(providerId, request) {
+    // 1. Reject unknown providers.
+    const provider = registry.getProvider(providerId);
 
-      events.set(key, {
-        connectionId,
-        status: "claimed"
+    if (!provider) {
+      return error(
+        "unknown_provider",
+        "Provider is not registered"
+      );
+    }
+
+    // 2. Require a provider-specific verifier.
+    const verifier = verifiers[providerId];
+
+    if (
+      !verifier ||
+      typeof verifier.verifyWebhook !== "function"
+    ) {
+      return error(
+        "verifier_not_configured",
+        "Provider webhook verifier is not configured"
+      );
+    }
+
+    // 3. Require the original request body and headers.
+    if (
+      !request ||
+      !Buffer.isBuffer(request.rawBody) ||
+      !request.headers ||
+      typeof request.headers !== "object"
+    ) {
+      return error(
+        "invalid_request",
+        "Original raw request body and headers are required"
+      );
+    }
+
+    // 4. Verify the provider signature.
+    let verification;
+
+    try {
+      verification = await verifier.verifyWebhook({
+        rawBody: request.rawBody,
+        headers: request.headers
       });
-
-      return true;
-    },
-
-    async markProcessed(providerId, eventId, result) {
-      const key = `${providerId}:${eventId}`;
-      const event = events.get(key);
-
-      if (!event) {
-        throw new Error("Event was not claimed");
-      }
-
-      event.status = "processed";
-      event.result = result;
-    },
-
-    async releaseEvent(providerId, eventId) {
-      events.delete(`${providerId}:${eventId}`);
+    } catch {
+      return error(
+        "verification_error",
+        "Provider webhook verification failed"
+      );
     }
-  };
-}
 
-function makeVerifiedEvent(connectionId, eventId) {
-  return {
-    signatureVerified: true,
-    providerAccountVerified: true,
-    event: {
-      providerId: "1global",
+    if (
+      !verification ||
+      verification.signatureVerified !== true
+    ) {
+      return error(
+        "invalid_signature",
+        "Provider signature verification failed"
+      );
+    }
+
+    if (
+      verification.providerAccountVerified !== true
+    ) {
+      return error(
+        "unverified_provider_account",
+        "Provider account identity could not be verified"
+      );
+    }
+
+    // 5. Validate the normalized event.
+    const event = verification.event;
+
+    if (
+      !event ||
+      typeof event !== "object" ||
+      Array.isArray(event)
+    ) {
+      return error(
+        "invalid_provider_event",
+        "Normalized provider event is missing"
+      );
+    }
+
+    const {
+      providerId: eventProviderId,
       connectionId,
       eventId,
-      status: "connected",
-      confirmedAt: new Date().toISOString()
+      status,
+      confirmedAt
+    } = event;
+
+    if (
+      !validString(eventProviderId) ||
+      !validString(connectionId) ||
+      !validString(eventId) ||
+      !validString(status) ||
+      !validString(confirmedAt)
+    ) {
+      return error(
+        "missing_event_fields",
+        "Required provider event fields are missing"
+      );
     }
-  };
-}
 
-async function runTests() {
-  console.log("-----------------------------------");
-  console.log("Testing Provider Webhook Handler");
-  console.log("-----------------------------------");
+    if (eventProviderId !== providerId) {
+      return error(
+        "provider_mismatch",
+        "Event provider does not match webhook provider"
+      );
+    }
 
-  // 1. Unknown provider must be rejected.
-  {
-    const handler = createProviderWebhookHandler({
-      verifiers: {}
-    });
-
-    const result = await handler.processWebhook(
-      "unknown-provider",
-      makeRequest()
-    );
-
-    check(
-      result.code === "unknown_provider",
-      "Unknown providers are rejected"
-    );
-  }
-
-  // 2. Missing verifier must be rejected.
-  {
-    const handler = createProviderWebhookHandler({
-      verifiers: {}
-    });
-
-    const result = await handler.processWebhook(
-      "1global",
-      makeRequest()
-    );
-
-    check(
-      result.code === "verifier_not_configured",
-      "Missing provider verifiers are rejected"
-    );
-  }
-
-  // 3. Missing raw request data must be rejected.
-  {
-    const handler = createProviderWebhookHandler({
-      verifiers: {
-        "1global": makeVerifier({
-          signatureVerified: true,
-          providerAccountVerified: true,
-          event: {}
-        })
-      }
-    });
-
-    const result = await handler.processWebhook(
-      "1global",
-      {}
-    );
-
-    check(
-      result.code === "invalid_request",
-      "Requests without raw body and headers are rejected"
-    );
-  }
-
-  // 4. Invalid signature must be rejected.
-  {
-    const handler = createProviderWebhookHandler({
-      verifiers: {
-        "1global": makeVerifier({
-          signatureVerified: false,
-          providerAccountVerified: true,
-          event: {}
-        })
-      }
-    });
-
-    const result = await handler.processWebhook(
-      "1global",
-      makeRequest()
-    );
-
-    check(
-      result.code === "invalid_signature",
-      "Invalid provider signatures are rejected"
-    );
-  }
-
-  // 5. Unverified provider account must be rejected.
-  {
-    const handler = createProviderWebhookHandler({
-      verifiers: {
-        "1global": makeVerifier({
-          signatureVerified: true,
-          providerAccountVerified: false,
-          event: {}
-        })
-      }
-    });
-
-    const result = await handler.processWebhook(
-      "1global",
-      makeRequest()
-    );
-
-    check(
-      result.code === "unverified_provider_account",
-      "Unverified provider accounts are rejected"
-    );
-  }
-
-  // 6. Missing normalized event must be rejected.
-  {
-    const handler = createProviderWebhookHandler({
-      verifiers: {
-        "1global": makeVerifier({
-          signatureVerified: true,
-          providerAccountVerified: true
-        })
-      }
-    });
-
-    const result = await handler.processWebhook(
-      "1global",
-      makeRequest()
-    );
-
-    check(
-      result.code === "invalid_provider_event",
-      "Missing normalized provider events are rejected"
-    );
-  }
-
-  // 7. Provider identity mismatch must be rejected.
-  {
-    const handler = createProviderWebhookHandler({
-      verifiers: {
-        "1global": makeVerifier({
-          signatureVerified: true,
-          providerAccountVerified: true,
-          event: {
-            providerId: "airtel",
-            connectionId: "mismatch-connection",
-            eventId: "mismatch-event",
-            status: "connected",
-            confirmedAt: new Date().toISOString()
-          }
-        })
-      }
-    });
-
-    const result = await handler.processWebhook(
-      "1global",
-      makeRequest()
-    );
-
-    check(
-      result.code === "provider_mismatch",
-      "Events from a different provider are rejected"
-    );
-  }
-
-  // 8. Non-existent connection must be rejected.
-  {
-    const handler = createProviderWebhookHandler({
-      verifiers: {
-        "1global": makeVerifier(
-          makeVerifiedEvent(
-            "missing-connection",
-            "missing-event"
-          )
-        )
-      }
-    });
-
-    const result = await handler.processWebhook(
-      "1global",
-      makeRequest()
-    );
-
-    check(
-      result.code === "connection_not_found",
-      "Unknown connections are rejected"
-    );
-  }
-
-  // 9. Connection belonging to another provider must be rejected.
-  {
-    const connectionId = "webhook-wrong-owner-test";
-
-    connectionManager.createConnection(
-      connectionId,
-      "airtel"
-    );
-
-    const handler = createProviderWebhookHandler({
-      verifiers: {
-        "1global": makeVerifier(
-          makeVerifiedEvent(
-            connectionId,
-            "wrong-owner-event"
-          )
-        )
-      }
-    });
-
-    const result = await handler.processWebhook(
-      "1global",
-      makeRequest()
-    );
-
-    check(
-      result.code === "connection_provider_mismatch",
-      "Connections owned by another provider are rejected"
-    );
-  }
-
-  // 10. Non-connected provider status must be rejected.
-  {
-    const connectionId = "webhook-pending-test";
-
-    connectionManager.createConnection(
-      connectionId,
-      "1global"
-    );
-
-    const event = makeVerifiedEvent(
-      connectionId,
-      "pending-event"
-    );
-
-    event.event.status = "pending";
-
-    const handler = createProviderWebhookHandler({
-      verifiers: {
-        "1global": makeVerifier(event)
-      }
-    });
-
-    const result = await handler.processWebhook(
-      "1global",
-      makeRequest()
-    );
-
-    check(
-      result.code === "provider_not_connected",
-      "Non-connected provider events cannot confirm connections"
-    );
-  }
-
-  // 11. Invalid timestamps must be rejected.
-  {
-    const connectionId = "webhook-invalid-time-test";
-
-    connectionManager.createConnection(
-      connectionId,
-      "1global"
-    );
-
-    const event = makeVerifiedEvent(
-      connectionId,
-      "invalid-time-event"
-    );
-
-    event.event.confirmedAt = "not-a-date";
-
-    const handler = createProviderWebhookHandler({
-      verifiers: {
-        "1global": makeVerifier(event)
-      }
-    });
-
-    const result = await handler.processWebhook(
-      "1global",
-      makeRequest()
-    );
-
-    check(
-      result.code === "invalid_timestamp",
-      "Invalid provider timestamps are rejected"
-    );
-  }
-
-  // 12. A valid verified event must confirm the connection.
-  {
-    const connectionId = "webhook-valid-confirmation-test";
-
-    connectionManager.createConnection(
-      connectionId,
-      "1global"
-    );
-
-    const event = makeVerifiedEvent(
-      connectionId,
-      "valid-confirmation-event"
-    );
-
-    const handler = createProviderWebhookHandler({
-      verifiers: {
-        "1global": makeVerifier(event)
-      },
-      eventStore: makeTestEventStore()
-    });
-
-    const result = await handler.processWebhook(
-      "1global",
-      makeRequest()
-    );
-
+    // 6. Validate the existing connection.
     const connection =
       connectionManager.getConnection(connectionId);
 
-    check(
-      result.success === true &&
-      connection.state === connectionManager.STATES.CONFIRMED,
-      "Verified provider events confirm the matching connection"
-    );
-  }
+    if (!connection) {
+      return error(
+        "connection_not_found",
+        "Connection does not exist"
+      );
+    }
 
-  // 13. Repeated event must be handled as a duplicate.
-  {
-    const connectionId = "webhook-duplicate-test";
+    if (connection.providerId !== providerId) {
+      return error(
+        "connection_provider_mismatch",
+        "Connection belongs to another provider"
+      );
+    }
 
-    connectionManager.createConnection(
+    if (status !== "connected") {
+      return error(
+        "provider_not_connected",
+        "Provider has not confirmed an active connection"
+      );
+    }
+
+    // 7. Validate provider confirmation time.
+    const timestamp = Date.parse(confirmedAt);
+
+    if (!Number.isFinite(timestamp)) {
+      return error(
+        "invalid_timestamp",
+        "Provider event timestamp is invalid"
+      );
+    }
+
+    if (timestamp > Date.now() + 5 * 60 * 1000) {
+      return error(
+        "future_timestamp",
+        "Provider event timestamp is in the future"
+      );
+    }
+
+    // 8. Require persistent storage.
+    if (!validateStore()) {
+      return error(
+        "persistent_event_store_required",
+        "Persistent event storage is not configured"
+      );
+    }
+
+    // 9. Atomically reserve the event.
+    let claimed;
+
+    try {
+      claimed = await eventStore.claimEvent(
+        providerId,
+        eventId,
+        connectionId
+      );
+    } catch {
+      return error(
+        "event_store_error",
+        "Could not reserve provider event"
+      );
+    }
+
+    if (!claimed) {
+      return {
+        success: true,
+        duplicate: true,
+        message: "Provider event was already claimed or processed"
+      };
+    }
+
+    // 10. Confirm only the matching provider connection.
+    const confirmation = {
+      providerId,
       connectionId,
-      "1global"
-    );
-
-    const event = makeVerifiedEvent(
-      connectionId,
-      "duplicate-event"
-    );
-
-    const eventStore = makeTestEventStore();
-
-    const handler = createProviderWebhookHandler({
-      verifiers: {
-        "1global": makeVerifier(event)
-      },
-      eventStore
-    });
-
-    const first = await handler.processWebhook(
-      "1global",
-      makeRequest()
-    );
-
-    const second = await handler.processWebhook(
-      "1global",
-      makeRequest()
-    );
-
-    check(
-      first.success === true &&
-      second.success === true &&
-      second.duplicate === true,
-      "Repeated provider events are handled as duplicates"
-    );
-  }
-
-  // 14. Client-supplied verification flags cannot bypass
-  // the server-side verifier.
-  {
-    const connectionId = "webhook-client-flags-test";
-
-    connectionManager.createConnection(
-      connectionId,
-      "1global"
-    );
-
-    const handler = createProviderWebhookHandler({
-      verifiers: {
-        "1global": makeVerifier({
-          signatureVerified: false,
-          providerAccountVerified: false,
-          event: makeVerifiedEvent(
-            connectionId,
-            "client-flags-event"
-          ).event
-        })
-      }
-    });
-
-    const request = makeRequest();
-
-    request.body = {
-      signatureVerified: true,
-      providerAccountVerified: true,
-      status: "connected"
+      status: "connected",
+      confirmationSource: "live_provider",
+      confirmedAt: new Date(timestamp).toISOString(),
+      eventId,
+      simulation: false
     };
 
-    const result = await handler.processWebhook(
-      "1global",
-      request
-    );
+    let result;
 
-    check(
-      result.code === "invalid_signature" &&
-      connectionManager.getConnection(connectionId).state ===
-        connectionManager.STATES.AWAITING,
-      "Client-supplied verification flags cannot authorize connections"
-    );
+    try {
+      result = connectionManager.confirmConnection(
+        connectionId,
+        confirmation,
+        {
+          signatureVerified: true,
+          providerAccountVerified: true
+        }
+      );
+    } catch {
+      try {
+        await eventStore.releaseEvent(providerId, eventId);
+      } catch {
+        // Keep the event reserved if release fails.
+      }
+
+      return error(
+        "confirmation_error",
+        "Connection confirmation could not be completed"
+      );
+    }
+
+    if (!result || result.success !== true) {
+      try {
+        await eventStore.releaseEvent(providerId, eventId);
+      } catch {
+        // Fail closed if release fails.
+      }
+
+      return {
+        success: false,
+        code: "connection_confirmation_rejected",
+        message:
+          result && result.reason
+            ? result.reason
+            : "Connection confirmation was rejected"
+      };
+    }
+
+    // 11. Persist successful event processing.
+    const processedResult = {
+      providerId,
+      connectionId,
+      eventId,
+      processedAt: new Date().toISOString()
+    };
+
+    try {
+      await eventStore.markProcessed(
+        providerId,
+        eventId,
+        processedResult
+      );
+    } catch {
+      return error(
+        "event_persistence_error",
+        "Connection was confirmed but event completion could not be persisted"
+      );
+    }
+
+    return {
+      success: true,
+      duplicate: false,
+      providerId,
+      connectionId,
+      eventId,
+      connection: result.connection
+    };
   }
 
-  console.log("-----------------------------------");
-  console.log(`All ${checks} provider webhook checks passed.`);
-  console.log("-----------------------------------");
+  return {
+    processWebhook
+  };
 }
 
-runTests().catch(error => {
-  console.error("PROVIDER WEBHOOK TEST FAILED");
-  console.error(error);
-  process.exitCode = 1;
-});
-        
+module.exports = {
+  createProviderWebhookHandler
+};
+    
