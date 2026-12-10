@@ -454,8 +454,8 @@ async function runTests() {
   }
 
   console.log("-----------------------------------");
-  console.log(\`All \${checks} provider webhook checks passed.\`);
-  console.log("-----------------------------------");
+  console.log(`All ${checks} provider webhook checks passed.`);
+   console.log("-----------------------------------");
 }
 
 runTests().catch(error => {
