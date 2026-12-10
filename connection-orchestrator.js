@@ -1,4 +1,6 @@
 
+"use strict";
+
 const compatibility = require("./device-compatibility");
 const policy = require("./connection-policy");
 const selector = require("./provider-selector");
@@ -11,6 +13,7 @@ const recoveryManager = require("./connection-recovery-manager");
 const eventLog = require("./connection-event-log");
 
 const MODE = "simulation";
+const ONEGLOBAL_PROVIDER_ID = "1global";
 
 const providerServiceLinks = new Map();
 
@@ -19,28 +22,53 @@ function requestConnection(device, options = {}) {
     throw new Error("Device information is required");
   }
 
+  const requestedProviderId =
+    options.providerId || "ast-spacemobile";
+
   const assessment = compatibility.assessDevice(
     device,
-    options.providerId || "ast-spacemobile"
+    requestedProviderId
   );
 
-  const providerDecision = selector.selectProvider(
-    assessment,
-    options
-  );
+  const providerDecision = selector.selectProvider(assessment);
 
   if (!providerDecision || !providerDecision.providerId) {
     return {
       success: false,
       status: "provider_unavailable",
+      providerId: requestedProviderId,
+      mode: MODE,
+      providerConfirmed: false,
       internetAccess: false,
+      activationAllowed: false,
       reason: "No verified provider is currently available"
+    };
+  }
+
+  const providerId = providerDecision.providerId;
+
+  // 1GLOBAL must receive customer and package details.
+  // This does not mean live provisioning is authorized.
+  if (
+    providerId === ONEGLOBAL_PROVIDER_ID &&
+    (!options.customer || !options.packageCode)
+  ) {
+    return {
+      success: false,
+      status: "provider_service_details_required",
+      providerId,
+      mode: MODE,
+      providerConfirmed: false,
+      internetAccess: false,
+      activationAllowed: false,
+      reason:
+        "Customer details and package code are required before requesting a 1GLOBAL provider service."
     };
   }
 
   const connectionResult = connectionManager.requestConnection(
     device,
-    providerDecision.providerId,
+    providerId,
     options
   );
 
@@ -52,8 +80,12 @@ function requestConnection(device, options = {}) {
     return {
       success: false,
       status: "connection_request_failed",
+      providerId,
+      mode: MODE,
       internetAccess: false,
-      reason: "Connection manager did not return a valid connection"
+      activationAllowed: false,
+      reason:
+        "Connection manager did not return a valid connection"
     };
   }
 
@@ -61,23 +93,29 @@ function requestConnection(device, options = {}) {
 
   let providerService = null;
 
-  // Create a provider service when customer and package details exist.
+  // Request provider service when customer and package details exist.
   if (options.customer && options.packageCode) {
     try {
       const providerResult =
         providerBridge.requestProviderConnection({
-          providerId: providerDecision.providerId,
+          providerId,
           customer: options.customer,
           packageCode: options.packageCode
         });
 
-      if (!providerResult.success) {
+      if (!providerResult || !providerResult.success) {
         throw new Error(
           "Provider service request was unsuccessful"
         );
       }
 
       providerService = providerResult.providerService;
+
+      if (!providerService || !providerService.serviceId) {
+        throw new Error(
+          "Provider bridge did not return a valid provider service"
+        );
+      }
 
       providerBridge.linkConnection(
         providerService.serviceId,
@@ -90,15 +128,23 @@ function requestConnection(device, options = {}) {
       );
 
     } catch (error) {
+      // Roll back the simulated device connection.
       connectionManager.disconnect(connectionId);
 
       return {
         success: false,
-        status: "provider_service_request_failed",
+        status:
+          error.stage === "live_provisioning_blocked"
+            ? "live_provisioning_blocked"
+            : "provider_service_request_failed",
         mode: MODE,
-        connectionId,
-        providerId: providerDecision.providerId,
+        providerId,
+        providerErrorCode: error.code || "provider_request_failed",
+        providerStage: error.stage || null,
+        providerReadiness: error.readiness || null,
+        providerConfirmed: false,
         internetAccess: false,
+        activationAllowed: false,
         reason: error.message
       };
     }
@@ -106,24 +152,24 @@ function requestConnection(device, options = {}) {
 
   stateManager.createConnection(
     connectionId,
-    providerDecision.providerId
+    providerId
   );
 
   healthMonitor.registerConnection(
     connectionId,
-    providerDecision.providerId
+    providerId
   );
 
   recoveryManager.registerRecovery(
     connectionId,
-    providerDecision.providerId
+    providerId
   );
 
   eventLog.recordEvent(
     connectionId,
     "connection_request_created",
     {
-      providerId: providerDecision.providerId,
+      providerId,
       providerServiceId: providerService
         ? providerService.serviceId
         : null,
@@ -141,7 +187,7 @@ function requestConnection(device, options = {}) {
     mode: MODE,
 
     connectionId,
-    providerId: providerDecision.providerId,
+    providerId,
 
     providerServiceId: providerService
       ? providerService.serviceId
@@ -151,6 +197,7 @@ function requestConnection(device, options = {}) {
 
     providerConfirmed: false,
     internetAccess: false,
+    activationAllowed: false,
 
     connection: connectionResult.connection,
     state,
@@ -164,7 +211,7 @@ function requestConnection(device, options = {}) {
 
     message: providerService
       ? "Device connection and provider service requests recorded in simulation mode. No live internet connection has been established."
-      : "Device connection recorded in simulation mode. Customer and package details are required for a provider service request."
+      : "Device connection recorded in simulation mode. No live provider connection or internet access has been established."
   };
 }
 
@@ -175,7 +222,8 @@ function getConnection(connectionId) {
     return {
       success: false,
       status: "connection_not_found",
-      internetAccess: false
+      internetAccess: false,
+      activationAllowed: false
     };
   }
 
@@ -190,7 +238,6 @@ function getConnection(connectionId) {
     mode: MODE,
 
     connection,
-
     providerService,
 
     state: stateManager.getConnection(connectionId),
@@ -200,8 +247,10 @@ function getConnection(connectionId) {
 
     providerConfirmed: false,
     internetAccess: false,
+    activationAllowed: false,
 
-    message: "Connection information is from simulation mode."
+    message:
+      "Connection information is from simulation mode. Live internet access is not verified."
   };
 }
 
@@ -253,6 +302,7 @@ function disconnect(connectionId) {
     mode: MODE,
     status: "simulated_disconnected",
     internetAccess: false,
+    activationAllowed: false,
 
     connection: disconnected.connection,
     providerDisconnection,
@@ -271,4 +321,4 @@ module.exports = {
   getConnection,
   disconnect
 };
-    
+      
