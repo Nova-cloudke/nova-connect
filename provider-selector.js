@@ -1,8 +1,15 @@
+
 "use strict";
 
 const registry = require("./provider-registry");
 const capabilities = require("./provider-capabilities");
 const readiness = require("./provider-readiness");
+const adapter = require("./provider-adapter");
+
+/**
+ * Provider selection is for discovery and integration review.
+ * It does not authorize live customer activation.
+ */
 
 function evaluateProvider(providerId) {
   const provider = registry.getProvider(providerId);
@@ -19,9 +26,42 @@ function evaluateProvider(providerId) {
   const technicalRequirementsVerified =
     assessment.outstandingRequirements.length === 0;
 
-  const integrationReady =
-    partnershipEstablished &&
-    technicalRequirementsVerified;
+  const integrationReviewEligible =
+    partnershipEstablished && technicalRequirementsVerified;
+
+  const simulatedMode = adapter.MODE === "simulation";
+
+  // This selector cannot verify a real provisioning transaction.
+  const liveProvisioningVerified = false;
+  const customerConnectionConfirmed = false;
+
+  // Never authorize activation without independently verified evidence.
+  const liveActivationAllowed = false;
+
+  const activationBlockers = [];
+
+  if (!partnershipEstablished) {
+    activationBlockers.push(
+      "provider_partnership_not_established"
+    );
+  }
+
+  if (!technicalRequirementsVerified) {
+    activationBlockers.push(
+      "provider_requirements_not_verified"
+    );
+  }
+
+  if (simulatedMode) {
+    activationBlockers.push(
+      "provider_adapter_simulation_only"
+    );
+  }
+
+  activationBlockers.push(
+    "live_provisioning_not_verified",
+    "customer_connection_not_confirmed"
+  );
 
   return {
     providerId,
@@ -30,15 +70,28 @@ function evaluateProvider(providerId) {
     technology: details.technology,
     partnership: provider.partnership,
     requirements: details.capabilities,
+
     totalRequirements: assessment.totalRequirements,
     confirmedRequirements: assessment.confirmedRequirements,
     outstandingRequirements: assessment.outstandingRequirements,
+
     partnershipEstablished,
     technicalRequirementsVerified,
-    integrationReady,
-    decision: integrationReady
+    integrationReviewEligible,
+
+    // Backward-compatible alias: review eligibility only.
+    integrationReady: integrationReviewEligible,
+
+    liveProvisioningVerified,
+    customerConnectionConfirmed,
+    liveActivationAllowed,
+    activationBlockers,
+
+    decision: integrationReviewEligible
       ? "eligible_for_integration_review"
-      : "research_required"
+      : "research_required",
+
+    activationDecision: "live_activation_blocked"
   };
 }
 
@@ -50,7 +103,7 @@ function compareProviders() {
 
 function getRecommendedProvider() {
   return compareProviders().find(
-    provider => provider.integrationReady
+    provider => provider.integrationReviewEligible
   ) || null;
 }
 
@@ -61,7 +114,8 @@ function selectProvider(assessment) {
 
   const provider = evaluateProvider(assessment.providerId);
 
-  return provider && provider.integrationReady
+  // Selection is for integration review, never live activation.
+  return provider && provider.integrationReviewEligible
     ? provider
     : null;
 }
@@ -81,3 +135,4 @@ module.exports = {
   selectProvider,
   getB2BProviders
 };
+  
