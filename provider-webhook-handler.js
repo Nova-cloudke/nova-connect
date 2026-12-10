@@ -5,29 +5,23 @@
  * NOVA CONNECT
  * Provider Webhook Handler
  *
- * Responsibilities:
- * 1. Accept provider webhook requests.
- * 2. Require server-side signature verification.
- * 3. Require provider-account verification.
- * 4. Check provider and connection ownership.
- * 5. Reject duplicate events.
- * 6. Pass only verified confirmations to the state manager.
+ * Persistent event storage is mandatory.
  *
- * IMPORTANT:
- * Provider-specific cryptographic verification must be implemented
- * using that provider's official documentation and credentials.
+ * Required eventStore methods:
+ * - claimEvent(providerId, eventId, connectionId)
+ * - markProcessed(providerId, eventId, result)
+ * - releaseEvent(providerId, eventId)
  *
- * Never trust verification flags supplied by an HTTP request.
+ * claimEvent MUST use an atomic database insert protected by
+ * a UNIQUE(provider_id, event_id) constraint.
+ *
+ * Never use an in-memory fallback in production.
  */
 
 const connectionManager = require("./connection-state-manager");
 const registry = require("./provider-registry");
 
-const processedEvents = new Map();
-
-const MAX_PROCESSED_EVENTS = 10000;
-
-function createError(code, message) {
+function error(code, message) {
   return {
     success: false,
     code,
@@ -35,7 +29,7 @@ function createError(code, message) {
   };
 }
 
-function isValidString(value) {
+function validString(value) {
   return (
     typeof value === "string" &&
     value.trim().length > 0
@@ -44,57 +38,58 @@ function isValidString(value) {
 
 function createProviderWebhookHandler(options = {}) {
   const verifiers = options.verifiers || {};
+  const eventStore = options.eventStore;
 
-  function getVerifier(providerId) {
+  function validateStore() {
+    return Boolean(
+      eventStore &&
+      typeof eventStore.claimEvent === "function" &&
+      typeof eventStore.markProcessed === "function" &&
+      typeof eventStore.releaseEvent === "function"
+    );
+  }
+
+  async function processWebhook(providerId, request) {
+    if (!validateStore()) {
+      return error(
+        "persistent_event_store_required",
+        "Persistent event storage is not configured"
+      );
+    }
+
+    const provider = registry.getProvider(providerId);
+
+    if (!provider) {
+      return error(
+        "unknown_provider",
+        "Provider is not registered"
+      );
+    }
+
     const verifier = verifiers[providerId];
 
     if (
       !verifier ||
       typeof verifier.verifyWebhook !== "function"
     ) {
-      return null;
-    }
-
-    return verifier;
-  }
-
-  async function processWebhook(providerId, request) {
-    // 1. Validate provider registration.
-    const provider = registry.getProvider(providerId);
-
-    if (!provider) {
-      return createError(
-        "unknown_provider",
-        "Provider is not registered"
-      );
-    }
-
-    // 2. Require a configured server-side verifier.
-    const verifier = getVerifier(providerId);
-
-    if (!verifier) {
-      return createError(
+      return error(
         "verifier_not_configured",
-        "Provider webhook verification is not configured"
+        "Provider webhook verifier is not configured"
       );
     }
 
-    // 3. Require the original, unmodified request body.
     if (
       !request ||
-      !request.rawBody ||
+      !Buffer.isBuffer(request.rawBody) ||
       !request.headers ||
       typeof request.headers !== "object"
     ) {
-      return createError(
+      return error(
         "invalid_request",
-        "Raw request body and headers are required"
+        "Original raw request body and headers are required"
       );
     }
 
-    // 4. Verify the webhook using trusted server-side code.
-    // The verifier must use the provider's official signature
-    // method and verify the expected provider account.
     let verification;
 
     try {
@@ -102,8 +97,8 @@ function createProviderWebhookHandler(options = {}) {
         rawBody: request.rawBody,
         headers: request.headers
       });
-    } catch (error) {
-      return createError(
+    } catch {
+      return error(
         "verification_error",
         "Provider webhook verification failed"
       );
@@ -113,7 +108,7 @@ function createProviderWebhookHandler(options = {}) {
       !verification ||
       verification.signatureVerified !== true
     ) {
-      return createError(
+      return error(
         "invalid_signature",
         "Provider signature verification failed"
       );
@@ -122,15 +117,12 @@ function createProviderWebhookHandler(options = {}) {
     if (
       verification.providerAccountVerified !== true
     ) {
-      return createError(
+      return error(
         "unverified_provider_account",
         "Provider account identity could not be verified"
       );
     }
 
-    // 5. Only use the normalized event returned by the
-    // trusted provider verifier. Never use client-supplied
-    // verification flags.
     const event = verification.event;
 
     if (
@@ -138,9 +130,9 @@ function createProviderWebhookHandler(options = {}) {
       typeof event !== "object" ||
       Array.isArray(event)
     ) {
-      return createError(
+      return error(
         "invalid_provider_event",
-        "Verified provider event is missing"
+        "Normalized provider event is missing"
       );
     }
 
@@ -152,84 +144,91 @@ function createProviderWebhookHandler(options = {}) {
       confirmedAt
     } = event;
 
-    // 6. Validate normalized event fields.
     if (
-      !isValidString(eventProviderId) ||
-      !isValidString(connectionId) ||
-      !isValidString(eventId) ||
-      !isValidString(status) ||
-      !isValidString(confirmedAt)
+      !validString(eventProviderId) ||
+      !validString(connectionId) ||
+      !validString(eventId) ||
+      !validString(status) ||
+      !validString(confirmedAt)
     ) {
-      return createError(
+      return error(
         "missing_event_fields",
-        "Required normalized event fields are missing"
+        "Required provider event fields are missing"
       );
     }
 
     if (eventProviderId !== providerId) {
-      return createError(
+      return error(
         "provider_mismatch",
         "Event provider does not match webhook provider"
       );
     }
 
-    // 7. Check that this connection exists and belongs
-    // to the provider that sent the event.
     const connection =
       connectionManager.getConnection(connectionId);
 
     if (!connection) {
-      return createError(
+      return error(
         "connection_not_found",
         "Connection does not exist"
       );
     }
 
     if (connection.providerId !== providerId) {
-      return createError(
+      return error(
         "connection_provider_mismatch",
         "Connection belongs to another provider"
       );
     }
 
-    // 8. Validate event timestamp.
+    if (status !== "connected") {
+      return error(
+        "provider_not_connected",
+        "Provider has not confirmed an active connection"
+      );
+    }
+
     const timestamp = Date.parse(confirmedAt);
 
     if (!Number.isFinite(timestamp)) {
-      return createError(
+      return error(
         "invalid_timestamp",
         "Provider event timestamp is invalid"
       );
     }
 
     if (timestamp > Date.now() + 5 * 60 * 1000) {
-      return createError(
+      return error(
         "future_timestamp",
         "Provider event timestamp is in the future"
       );
     }
 
-    // 9. Reject duplicate provider events.
-    const eventKey = `${providerId}:${eventId}`;
+    // Claim the event atomically in persistent storage.
+    // The database must enforce UNIQUE(provider_id, event_id).
+    let claimed;
 
-    if (processedEvents.has(eventKey)) {
-      return {
-        success: true,
-        duplicate: true,
-        message: "Provider event was already processed",
-        result: processedEvents.get(eventKey)
-      };
-    }
-
-    // 10. Only connected events can confirm a connection.
-    if (status !== "connected") {
-      return createError(
-        "provider_not_connected",
-        "Provider has not confirmed an active connection"
+    try {
+      claimed = await eventStore.claimEvent(
+        providerId,
+        eventId,
+        connectionId
+      );
+    } catch {
+      return error(
+        "event_store_error",
+        "Could not reserve provider event"
       );
     }
 
-    // 11. Build a normalized confirmation.
+    if (!claimed) {
+      return {
+        success: true,
+        duplicate: true,
+        message: "Provider event was already claimed or processed"
+      };
+    }
+
     const confirmation = {
       providerId,
       connectionId,
@@ -240,18 +239,38 @@ function createProviderWebhookHandler(options = {}) {
       simulation: false
     };
 
-    // 12. Pass verification evidence created by the
-    // trusted server-side verifier.
-    const result = connectionManager.confirmConnection(
-      connectionId,
-      confirmation,
-      {
-        signatureVerified: true,
-        providerAccountVerified: true
+    let result;
+
+    try {
+      result = connectionManager.confirmConnection(
+        connectionId,
+        confirmation,
+        {
+          signatureVerified: true,
+          providerAccountVerified: true
+        }
+      );
+    } catch {
+      try {
+        await eventStore.releaseEvent(providerId, eventId);
+      } catch {
+        // Keep the event reserved if release fails.
+        // This avoids unsafe duplicate processing.
       }
-    );
+
+      return error(
+        "confirmation_error",
+        "Connection confirmation could not be completed"
+      );
+    }
 
     if (!result || result.success !== true) {
+      try {
+        await eventStore.releaseEvent(providerId, eventId);
+      } catch {
+        // Fail closed. The event remains reserved.
+      }
+
       return {
         success: false,
         code: "connection_confirmation_rejected",
@@ -262,21 +281,26 @@ function createProviderWebhookHandler(options = {}) {
       };
     }
 
-    // 13. Record successful processing.
-    processedEvents.set(eventKey, {
-      success: true,
-      connectionId,
+    const processedResult = {
       providerId,
+      connectionId,
       eventId,
       processedAt: new Date().toISOString()
-    });
+    };
 
-    // Prevent unlimited in-memory growth.
-    if (processedEvents.size > MAX_PROCESSED_EVENTS) {
-      const oldestKey =
-        processedEvents.keys().next().value;
-
-      processedEvents.delete(oldestKey);
+    try {
+      await eventStore.markProcessed(
+        providerId,
+        eventId,
+        processedResult
+      );
+    } catch {
+      // Do not release this event. The connection may already
+      // be confirmed, so allowing a retry could repeat processing.
+      return error(
+        "event_persistence_error",
+        "Connection was confirmed but event completion could not be persisted"
+      );
     }
 
     return {
