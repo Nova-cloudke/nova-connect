@@ -103,7 +103,9 @@ function requestProviderConnection({
       "provider confirmation and customer connectivity are verified."
     );
 
-    error.code = "live_provisioning_blocked";
+    error.code = "integration_not_ready";
+error.stage = "live_provisioning_blocked";
+    
     error.readiness = {
       authenticationVerified: false,
       provisioningVerified: false,
