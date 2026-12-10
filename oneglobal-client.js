@@ -1,318 +1,173 @@
 
 "use strict";
 
+/**
+ * NOVA CONNECT
+ * 1GLOBAL Integration Safety Client
+ *
+ * This is a protected integration scaffold.
+ *
+ * No 1GLOBAL API endpoint, request payload, provisioning flow,
+ * webhook format or live activation permission is assumed.
+ *
+ * Credentials being present does not prove authentication.
+ */
+
 const crypto = require("crypto");
 
-const API_BASE_URL = (
-  process.env.ONEGLOBAL_API_BASE_URL ||
-  "https://api.1global.com/connect"
-).replace(/\/+$/, "");
+const PROVIDER_ID = "1global";
 
-const AUTH_URL =
-  "https://api.1global.com/auth/realms/1global-connect/protocol/openid-connect/token";
+const ERROR_CODES = {
+  CREDENTIALS_MISSING: "credentials_missing",
+  AUTHENTICATION_UNVERIFIED: "authentication_not_verified",
+  INTEGRATION_UNVERIFIED: "integration_not_verified",
+  PROVISIONING_BLOCKED: "provisioning_blocked",
+  WEBHOOK_UNVERIFIED: "webhook_not_verified"
+};
 
 class OneGlobalError extends Error {
-  constructor(message, status, details) {
+  constructor(message, code, details = null) {
     super(message);
     this.name = "OneGlobalError";
-    this.status = status;
+    this.code = code;
     this.details = details;
   }
 }
 
-function requiredEnv(name) {
-  const value = process.env[name];
+function credentialsStatus() {
+  const clientId = process.env.ONEGLOBAL_CLIENT_ID;
+  const clientSecret = process.env.ONEGLOBAL_CLIENT_SECRET;
 
-  if (!value) {
-    throw new Error(`Missing environment variable: ${name}`);
-  }
-
-  return value;
+  return {
+    providerId: PROVIDER_ID,
+    credentialsPresent: Boolean(clientId && clientSecret),
+    clientIdPresent: Boolean(clientId),
+    clientSecretPresent: Boolean(clientSecret)
+  };
 }
 
-function correlationId() {
-  return crypto.randomUUID();
-}
+function requireCredentials() {
+  const status = credentialsStatus();
 
-function idempotencyKey() {
-  return crypto.randomUUID();
-}
-
-function verifyWebhook(rawBody, headers = {}) {
-  const secret = requiredEnv("ONEGLOBAL_WEBHOOK_SECRET");
-
-  const eventId =
-    headers["webhook-id"] || headers["Webhook-ID"];
-
-  const timestamp =
-    headers["webhook-timestamp"] ||
-    headers["Webhook-Timestamp"];
-
-  const signatureHeader =
-    headers["webhook-signature"] ||
-    headers["Webhook-Signature"];
-
-  if (!eventId || !timestamp || !signatureHeader) {
+  if (!status.credentialsPresent) {
     throw new OneGlobalError(
-      "Missing 1GLOBAL webhook security headers",
-      401
+      "1GLOBAL Client ID and Client Secret are required.",
+      ERROR_CODES.CREDENTIALS_MISSING,
+      status
     );
   }
 
-  const timestampNumber = Number(timestamp);
+  return status;
+}
 
-  if (
-    !Number.isFinite(timestampNumber) ||
-    Math.abs(Date.now() / 1000 - timestampNumber) > 300
-  ) {
-    throw new OneGlobalError(
-      "Webhook timestamp expired",
-      401
-    );
-  }
-
-  const body = Buffer.isBuffer(rawBody)
-    ? rawBody.toString("utf8")
-    : String(rawBody);
-
-  const signedPayload =
-    `${eventId}.${timestamp}.${body}`;
-
-  const expected = crypto
-    .createHmac("sha256", Buffer.from(secret, "base64"))
-    .update(signedPayload)
-    .digest();
-
-  const signatures = signatureHeader.split(/\s+/);
-
-  const valid = signatures.some((entry) => {
-    const match = entry.match(/^v\d+,(.+)$/);
-
-    if (!match) return false;
-
-    try {
-      const supplied = Buffer.from(match[1], "base64");
-
-      return (
-        supplied.length === expected.length &&
-        crypto.timingSafeEqual(supplied, expected)
-      );
-    } catch {
-      return false;
+function blockedOperation(operation) {
+  throw new OneGlobalError(
+    `1GLOBAL ${operation} is blocked because the official partner API documentation and integration permissions have not been verified.`,
+    ERROR_CODES.INTEGRATION_UNVERIFIED,
+    {
+      providerId: PROVIDER_ID,
+      operation,
+      credentialsPresent: credentialsStatus().credentialsPresent,
+      authenticationVerified: false,
+      apiDocumentationVerified: false,
+      provisioningVerified: false,
+      providerConfirmed: false,
+      customerConnectivityVerified: false,
+      activationAllowed: false
     }
-  });
+  );
+}
 
-  if (!valid) {
-    throw new OneGlobalError(
-      "Invalid 1GLOBAL webhook signature",
-      401
-    );
-  }
-
-  try {
-    return JSON.parse(body);
-  } catch {
-    throw new OneGlobalError(
-      "Invalid webhook JSON",
-      400
-    );
-  }
+function verifyWebhook() {
+  blockedOperation("webhook verification");
 }
 
 function createOneGlobalClient() {
-  let accessToken = null;
-  let tokenExpiresAt = 0;
-
+  /**
+   * Credentials are checked, but no authentication request is sent.
+   * The official authentication endpoint and protocol must first
+   * be confirmed using 1GLOBAL partner documentation.
+   */
   async function authenticate() {
-    if (
-      accessToken &&
-      Date.now() < tokenExpiresAt - 60000
-    ) {
-      return accessToken;
-    }
+    const status = requireCredentials();
 
-    const clientId = requiredEnv("ONEGLOBAL_CLIENT_ID");
-    const clientSecret = requiredEnv("ONEGLOBAL_CLIENT_SECRET");
-
-    const body = new URLSearchParams({
-      grant_type: "client_credentials",
-      client_id: clientId,
-      client_secret: clientSecret
-    });
-
-    const response = await fetch(AUTH_URL, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/x-www-form-urlencoded"
-      },
-      body
-    });
-
-    const data = await response.json().catch(() => ({}));
-
-    if (!response.ok || !data.access_token) {
-      throw new OneGlobalError(
-        "1GLOBAL authentication failed",
-        response.status,
-        data
-      );
-    }
-
-    accessToken = data.access_token;
-
-    tokenExpiresAt =
-      Date.now() + (Number(data.expires_in) || 300) * 1000;
-
-    return accessToken;
-  }
-
-  async function request(path, options = {}) {
-    const token = await authenticate();
-
-    const headers = {
-      Authorization: `Bearer ${token}`,
-      Accept: "application/hal+json,application/problem+json",
-      "Correlation-Id": correlationId(),
-      ...options.headers
-    };
-
-    if (options.body !== undefined) {
-      headers["Content-Type"] = "application/json";
-    }
-
-    const response = await fetch(
-      `${API_BASE_URL}${path}`,
+    throw new OneGlobalError(
+      "1GLOBAL credentials are present, but authentication cannot be verified until the official partner authentication documentation is confirmed.",
+      ERROR_CODES.AUTHENTICATION_UNVERIFIED,
       {
-        method: options.method || "GET",
-        headers,
-        body:
-          options.body === undefined
-            ? undefined
-            : JSON.stringify(options.body),
-        signal: AbortSignal.timeout(30000)
+        ...status,
+        authenticationVerified: false,
+        activationAllowed: false
       }
     );
+  }
 
-    const text = await response.text();
+  async function getProductOfferings() {
+    return blockedOperation("product offering lookup");
+  }
 
-    let data = null;
+  async function getProductOffering() {
+    return blockedOperation("product offering lookup");
+  }
 
-    try {
-      data = text ? JSON.parse(text) : null;
-    } catch {
-      data = { raw: text };
-    }
+  async function createAccount() {
+    return blockedOperation("account creation");
+  }
 
-    if (!response.ok) {
-      throw new OneGlobalError(
-        data?.detail ||
-          data?.message ||
-          `1GLOBAL API request failed: ${response.status}`,
-        response.status,
-        data
-      );
-    }
+  async function createSubscriber() {
+    return blockedOperation("subscriber creation");
+  }
 
-    return data;
+  async function createEsimOrder() {
+    return blockedOperation("eSIM order creation");
+  }
+
+  async function getOrder() {
+    return blockedOperation("order lookup");
+  }
+
+  async function getSubscription() {
+    return blockedOperation("subscription lookup");
+  }
+
+  async function deactivateSubscription() {
+    return blockedOperation("subscription deactivation");
+  }
+
+  async function resumeSubscription() {
+    return blockedOperation("subscription resumption");
   }
 
   return {
+    providerId: PROVIDER_ID,
+
+    mode: "integration_scaffold",
+
+    credentialsStatus,
     authenticate,
 
-    // Retrieve available connectivity plans.
-    getProductOfferings() {
-      return request("/product-offerings");
-    },
+    getProductOfferings,
+    getProductOffering,
+    createAccount,
+    createSubscriber,
+    createEsimOrder,
+    getOrder,
+    getSubscription,
+    deactivateSubscription,
+    resumeSubscription,
 
-    getProductOffering(id) {
-      return request(
-        `/product-offerings/${encodeURIComponent(id)}`
-      );
-    },
-
-    // Create a customer account.
-    createAccount(accountData) {
-      return request("/accounts", {
-        method: "POST",
-        headers: {
-          "Idempotency-Key": idempotencyKey()
-        },
-        body: accountData
-      });
-    },
-
-    // Create an end-user subscriber.
-    createSubscriber(subscriberData) {
-      return request("/subscribers", {
-        method: "POST",
-        headers: {
-          "Idempotency-Key": idempotencyKey()
-        },
-        body: subscriberData
-      });
-    },
-
-    // Request an eSIM activation.
-    createEsimOrder({
-      subscriberId,
-      productOfferingId,
-      purchaseLocation = "KE"
-    }) {
-      if (!subscriberId || !productOfferingId) {
-        throw new Error(
-          "subscriberId and productOfferingId are required"
-        );
-      }
-
-      return request("/orders", {
-        method: "POST",
-        headers: {
-          "Idempotency-Key": idempotencyKey()
-        },
-        body: {
-          type: "activate_subscription",
-          subscriber_id: subscriberId,
-          purchase_location: purchaseLocation,
-          sim_profile: {
-            sim_type: "esim"
-          },
-          products: {
-            plan: {
-              product_offering_id: productOfferingId
-            }
-          }
-        }
-      });
-    },
-
-    // Check asynchronous provisioning progress.
-    getOrder(orderId) {
-      return request(
-        `/orders/${encodeURIComponent(orderId)}`
-      );
-    },
-
-    // Retrieve subscription details.
-    getSubscription(subscriptionId) {
-      return request(
-        `/subscriptions/${encodeURIComponent(subscriptionId)}`
-      );
-    },
-
-    // Temporarily suspend connectivity.
-    deactivateSubscription(subscriptionId) {
-      return request(
-        `/subscriptions/${encodeURIComponent(subscriptionId)}/deactivate`,
-        { method: "POST", body: {} }
-      );
-    },
-
-    // Restore suspended connectivity.
-    resumeSubscription(subscriptionId) {
-      return request(
-        `/subscriptions/${encodeURIComponent(subscriptionId)}/resume`,
-        { method: "POST", body: {} }
-      );
+    getReadiness() {
+      return {
+        providerId: PROVIDER_ID,
+        status: "integration_not_verified",
+        credentialsPresent: credentialsStatus().credentialsPresent,
+        authenticationVerified: false,
+        apiDocumentationVerified: false,
+        provisioningVerified: false,
+        providerConfirmed: false,
+        customerConnectivityVerified: false,
+        activationAllowed: false
+      };
     }
   };
 }
@@ -320,5 +175,8 @@ function createOneGlobalClient() {
 module.exports = {
   createOneGlobalClient,
   verifyWebhook,
-  OneGlobalError
+  credentialsStatus,
+  OneGlobalError,
+  ERROR_CODES
 };
+        
