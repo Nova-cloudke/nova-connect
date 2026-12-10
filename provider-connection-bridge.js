@@ -5,6 +5,77 @@ const factory = require("./provider-factory");
 
 const providerServices = new Map();
 const MODE = "simulation";
+const ONEGLOBAL_PROVIDER_ID = "1global";
+
+/**
+ * Verify credentials against the real 1GLOBAL authentication service.
+ * Authentication success does not authorize provisioning or activation.
+ */
+async function verifyProviderCredentials(providerId) {
+  if (providerId !== ONEGLOBAL_PROVIDER_ID) {
+    return {
+      success: false,
+      providerId,
+      status: "unsupported_credential_check",
+      authenticationVerified: false,
+      activationAllowed: false
+    };
+  }
+
+  if (
+    !process.env.ONEGLOBAL_CLIENT_ID ||
+    !process.env.ONEGLOBAL_CLIENT_SECRET
+  ) {
+    return {
+      success: false,
+      providerId,
+      status: "credentials_missing",
+      authenticationVerified: false,
+      activationAllowed: false,
+      message: "Configure the 1GLOBAL Client ID and Client Secret."
+    };
+  }
+
+  try {
+    const providerConfig = factory.createProvider(providerId);
+
+    if (!providerConfig.integrationClient) {
+      throw new Error("1GLOBAL integration client is unavailable");
+    }
+
+    await providerConfig.integrationClient.authenticate();
+
+    return {
+      success: true,
+      providerId,
+      status: "authentication_verified",
+      authenticationVerified: true,
+      provisioningVerified: false,
+      providerConfirmed: false,
+      connectivityVerified: false,
+      activationAllowed: false,
+      message:
+        "1GLOBAL authentication succeeded. Provisioning and connectivity remain unverified."
+    };
+  } catch (error) {
+    const missingCredentials =
+      typeof error.message === "string" &&
+      error.message.startsWith("Missing environment variable:");
+
+    return {
+      success: false,
+      providerId,
+      status: missingCredentials
+        ? "credentials_missing"
+        : "authentication_failed",
+      authenticationVerified: false,
+      activationAllowed: false,
+      message: missingCredentials
+        ? "Required 1GLOBAL credentials are missing."
+        : "1GLOBAL authentication could not be verified."
+    };
+  }
+}
 
 function requestProviderConnection({
   providerId,
@@ -25,15 +96,21 @@ function requestProviderConnection({
 
   const providerConfig = factory.createProvider(providerId);
 
+  // Authentication alone is not sufficient to provision a customer.
   if (providerConfig.integrationClient) {
     const error = new Error(
-      providerConfig.providerName +
-      " integration is not ready. Verified API credentials, " +
-      "network connectivity and activation capabilities are required."
+      "1GLOBAL provisioning remains blocked until API operations, " +
+      "provider confirmation and customer connectivity are verified."
     );
 
-    error.code = "integration_not_ready";
-    error.readiness = providerConfig.integrationReadiness || null;
+    error.code = "live_provisioning_blocked";
+    error.readiness = {
+      authenticationVerified: false,
+      provisioningVerified: false,
+      providerConfirmed: false,
+      connectivityVerified: false,
+      activationAllowed: false
+    };
 
     throw error;
   }
@@ -105,7 +182,6 @@ function getProviderConnection(serviceId) {
   }
 
   const providerConfig = factory.createProvider(service.providerId);
-
   const adapterService = providerConfig.provider.getStatus(serviceId);
 
   return {
@@ -130,6 +206,7 @@ function disconnectProviderConnection(serviceId) {
   if (result.success) {
     service.status = "simulated_deactivated";
     service.internetAccess = false;
+    service.activationAllowed = false;
     service.updatedAt = new Date().toISOString();
     service.message = result.service.message;
   }
@@ -143,9 +220,10 @@ function disconnectProviderConnection(serviceId) {
 
 module.exports = {
   MODE,
+  verifyProviderCredentials,
   requestProviderConnection,
   linkConnection,
   getProviderConnection,
   disconnectProviderConnection
 };
-  
+      
