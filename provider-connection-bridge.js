@@ -104,10 +104,13 @@ function requestProviderConnection({
     );
 
     error.code = "integration_not_ready";
-error.stage = "live_provisioning_blocked";
-    
+    error.stage = "live_provisioning_blocked";
+
     error.readiness = {
+      mode: "integration_scaffold",
       authenticationVerified: false,
+      connectionVerified: false,
+      liveAccessVerified: false,
       provisioningVerified: false,
       providerConfirmed: false,
       connectivityVerified: false,
@@ -228,4 +231,4 @@ module.exports = {
   getProviderConnection,
   disconnectProviderConnection
 };
-      
+  
