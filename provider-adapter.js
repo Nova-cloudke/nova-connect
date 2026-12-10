@@ -1,4 +1,6 @@
 
+"use strict";
+
 const registry = require("./provider-registry");
 
 const MODE = "simulation";
@@ -12,11 +14,42 @@ const SERVICE_STATUS = Object.freeze({
   DEACTIVATED: "simulated_deactivated",
   FAILED: "simulated_failed"
 });
+
 const PROVIDER_TYPES = Object.freeze({
   MOBILE: "mobile_operator",
   SATELLITE: "satellite_d2d",
   MVNA_ESIM: "mvna_esim"
 });
+
+// =====================================================
+// SAFE DATA COPYING
+// =====================================================
+
+function cloneValue(value) {
+  if (Array.isArray(value)) {
+    return value.map(cloneValue);
+  }
+
+  if (value && typeof value === "object") {
+    const copy = {};
+
+    for (const key of Object.keys(value)) {
+      copy[key] = cloneValue(value[key]);
+    }
+
+    return copy;
+  }
+
+  return value;
+}
+
+function cloneService(service) {
+  return service ? cloneValue(service) : null;
+}
+
+// =====================================================
+// PROVIDER LOOKUP
+// =====================================================
 
 function getProvider(providerId) {
   const provider = registry.getProvider(providerId);
@@ -35,14 +68,18 @@ function getIntegrationPath(provider) {
 
     case PROVIDER_TYPES.SATELLITE:
       return "satellite_d2d_integration";
-      
+
     case PROVIDER_TYPES.MVNA_ESIM:
-  return "mvna_esim_integration";
-      
+      return "mvna_esim_integration";
+
     default:
       return "unsupported";
   }
 }
+
+// =====================================================
+// INTEGRATION READINESS
+// =====================================================
 
 function getIntegrationReadiness(provider) {
   const integration = provider.integration || {};
@@ -64,9 +101,17 @@ function getIntegrationReadiness(provider) {
     activationMethod: integration.activationMethod || "unconfirmed",
 
     ready,
-    mode: MODE
+    mode: MODE,
+
+    liveProvisioningVerified: false,
+    customerConnectivityVerified: false,
+    activationAllowed: false
   };
 }
+
+// =====================================================
+// AUTHENTICATION
+// =====================================================
 
 function authenticate(providerId) {
   const provider = getProvider(providerId);
@@ -83,11 +128,18 @@ function authenticate(providerId) {
 
     mode: MODE,
 
+    authenticationVerified: false,
+    activationAllowed: false,
+
     reason: readiness.ready
       ? "Live authentication adapter is not configured."
       : "Provider partnership and technical integration are not verified."
   };
 }
+
+// =====================================================
+// CUSTOMER ELIGIBILITY
+// =====================================================
 
 function checkEligibility(customer) {
   if (!customer || !customer.phone) {
@@ -103,6 +155,10 @@ function checkEligibility(customer) {
     status: "simulation_only"
   };
 }
+
+// =====================================================
+// COVERAGE
+// =====================================================
 
 function checkCoverage(location, providerId) {
   const provider = getProvider(providerId);
@@ -120,10 +176,13 @@ function checkCoverage(location, providerId) {
 
     mode: MODE,
 
-    message:
-      "Live provider coverage has not been verified."
+    message: "Live provider coverage has not been verified."
   };
 }
+
+// =====================================================
+// SIMULATED PROVISIONING
+// =====================================================
 
 function provision(customer, packageCode, providerId) {
   const provider = getProvider(providerId);
@@ -158,13 +217,17 @@ function provision(customer, packageCode, providerId) {
 
     integrationPath: getIntegrationPath(provider),
 
-    customer,
+    customer: cloneValue(customer),
     packageCode: packageCode.trim(),
 
     status: SERVICE_STATUS.PENDING,
 
     mode: MODE,
     providerConnection: "not_connected",
+
+    activationAllowed: false,
+    internetAccess: false,
+    providerConfirmed: false,
 
     provisionRequestedAt: now,
     provisionedAt: null,
@@ -184,8 +247,12 @@ function provision(customer, packageCode, providerId) {
 
   services.set(serviceId, service);
 
-  return service;
+  return cloneService(service);
 }
+
+// =====================================================
+// ACTIVATION GATE
+// =====================================================
 
 function activate(customer, packageCode, providerId) {
   const provider = getProvider(providerId);
@@ -215,6 +282,8 @@ function activate(customer, packageCode, providerId) {
     ...service,
 
     activationAllowed: false,
+    internetAccess: false,
+    providerConfirmed: false,
 
     integrationReady: readiness.ready,
 
@@ -224,9 +293,19 @@ function activate(customer, packageCode, providerId) {
   };
 }
 
+// =====================================================
+// SERVICE STATUS
+// =====================================================
+
 function getStatus(serviceId) {
-  return services.get(serviceId) || null;
+  const service = services.get(serviceId);
+
+  return cloneService(service);
 }
+
+// =====================================================
+// SIMULATED DEACTIVATION
+// =====================================================
 
 function deactivate(serviceId) {
   const service = services.get(serviceId);
@@ -241,13 +320,16 @@ function deactivate(serviceId) {
   if (service.status === SERVICE_STATUS.DEACTIVATED) {
     return {
       success: true,
-      service
+      service: cloneService(service)
     };
   }
 
   service.status = SERVICE_STATUS.DEACTIVATED;
 
   service.providerConnection = "not_connected";
+
+  service.internetAccess = false;
+  service.activationAllowed = false;
 
   service.deactivatedAt = new Date().toISOString();
   service.updatedAt = service.deactivatedAt;
@@ -257,9 +339,13 @@ function deactivate(serviceId) {
 
   return {
     success: true,
-    service
+    service: cloneService(service)
   };
 }
+
+// =====================================================
+// EXPORTS
+// =====================================================
 
 module.exports = {
   MODE,
@@ -279,4 +365,4 @@ module.exports = {
   getStatus,
   deactivate
 };
-  
+    
