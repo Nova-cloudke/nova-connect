@@ -13,9 +13,9 @@
  * - releaseEvent(providerId, eventId)
  *
  * claimEvent MUST use an atomic database insert protected by
- * a UNIQUE(provider_id, event_id) constraint.
+ * UNIQUE(provider_id, event_id).
  *
- * Never use an in-memory fallback in production.
+ * No in-memory production fallback is permitted.
  */
 
 const connectionManager = require("./connection-state-manager");
@@ -50,13 +50,7 @@ function createProviderWebhookHandler(options = {}) {
   }
 
   async function processWebhook(providerId, request) {
-    if (!validateStore()) {
-      return error(
-        "persistent_event_store_required",
-        "Persistent event storage is not configured"
-      );
-    }
-
+    // 1. Reject unknown providers first.
     const provider = registry.getProvider(providerId);
 
     if (!provider) {
@@ -66,6 +60,7 @@ function createProviderWebhookHandler(options = {}) {
       );
     }
 
+    // 2. Require a provider-specific verifier.
     const verifier = verifiers[providerId];
 
     if (
@@ -78,6 +73,7 @@ function createProviderWebhookHandler(options = {}) {
       );
     }
 
+    // 3. Require the original request body and headers.
     if (
       !request ||
       !Buffer.isBuffer(request.rawBody) ||
@@ -90,6 +86,7 @@ function createProviderWebhookHandler(options = {}) {
       );
     }
 
+    // 4. Verify the provider signature.
     let verification;
 
     try {
@@ -123,6 +120,7 @@ function createProviderWebhookHandler(options = {}) {
       );
     }
 
+    // 5. Validate the normalized event.
     const event = verification.event;
 
     if (
@@ -164,6 +162,7 @@ function createProviderWebhookHandler(options = {}) {
       );
     }
 
+    // 6. Validate the existing connection.
     const connection =
       connectionManager.getConnection(connectionId);
 
@@ -188,6 +187,7 @@ function createProviderWebhookHandler(options = {}) {
       );
     }
 
+    // 7. Validate provider confirmation time.
     const timestamp = Date.parse(confirmedAt);
 
     if (!Number.isFinite(timestamp)) {
@@ -204,8 +204,15 @@ function createProviderWebhookHandler(options = {}) {
       );
     }
 
-    // Claim the event atomically in persistent storage.
-    // The database must enforce UNIQUE(provider_id, event_id).
+    // 8. Require persistent storage before processing.
+    if (!validateStore()) {
+      return error(
+        "persistent_event_store_required",
+        "Persistent event storage is not configured"
+      );
+    }
+
+    // 9. Atomically reserve the event.
     let claimed;
 
     try {
@@ -229,6 +236,7 @@ function createProviderWebhookHandler(options = {}) {
       };
     }
 
+    // 10. Confirm only the matching provider connection.
     const confirmation = {
       providerId,
       connectionId,
@@ -255,7 +263,6 @@ function createProviderWebhookHandler(options = {}) {
         await eventStore.releaseEvent(providerId, eventId);
       } catch {
         // Keep the event reserved if release fails.
-        // This avoids unsafe duplicate processing.
       }
 
       return error(
@@ -268,7 +275,7 @@ function createProviderWebhookHandler(options = {}) {
       try {
         await eventStore.releaseEvent(providerId, eventId);
       } catch {
-        // Fail closed. The event remains reserved.
+        // Fail closed if release fails.
       }
 
       return {
@@ -281,6 +288,7 @@ function createProviderWebhookHandler(options = {}) {
       };
     }
 
+    // 11. Persist successful event processing.
     const processedResult = {
       providerId,
       connectionId,
@@ -295,8 +303,7 @@ function createProviderWebhookHandler(options = {}) {
         processedResult
       );
     } catch {
-      // Do not release this event. The connection may already
-      // be confirmed, so allowing a retry could repeat processing.
+      // Do not release: connection confirmation already occurred.
       return error(
         "event_persistence_error",
         "Connection was confirmed but event completion could not be persisted"
@@ -321,4 +328,4 @@ function createProviderWebhookHandler(options = {}) {
 module.exports = {
   createProviderWebhookHandler
 };
-  
+      
