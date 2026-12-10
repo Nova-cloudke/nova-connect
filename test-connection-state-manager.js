@@ -1,3 +1,6 @@
+
+"use strict";
+
 const assert = require("node:assert/strict");
 const manager = require("./connection-state-manager");
 const eventLog = require("./connection-event-log");
@@ -14,13 +17,13 @@ const created = manager.createConnection(
 
 assert.equal(created.state, manager.STATES.AWAITING);
 
-// 2. Confirm creation event
+// 2. Check creation event
 assert.equal(
   eventLog.getConnectionEvents("test-connection-001")[0].eventType,
   "connection_created"
 );
 
-// 3. Prevent connecting before confirmation
+// 3. Prevent connecting before provider confirmation
 assert.throws(() => {
   manager.startConnecting("test-connection-001");
 });
@@ -34,54 +37,94 @@ const rejected = manager.confirmConnection(
     status: "connected",
     confirmationSource: "live_provider",
     confirmedAt: new Date().toISOString(),
+    eventId: "event-001",
     simulation: true
+  },
+  {
+    signatureVerified: true,
+    providerAccountVerified: true
   }
 );
 
 assert.equal(rejected.success, false);
 assert.equal(rejected.connection.state, manager.STATES.FAILED);
 
-// 5. Create fresh connection
+// 5. Create second connection
 manager.createConnection(
   "test-connection-002",
   "ast-spacemobile"
 );
 
-// 6. Confirm provider response
-const confirmation = manager.confirmConnection(
+// 6. Reject confirmation without trusted verification
+const unverified = manager.confirmConnection(
   "test-connection-002",
   {
     providerId: "ast-spacemobile",
     connectionId: "test-connection-002",
     status: "connected",
     confirmationSource: "live_provider",
-    confirmedAt: new Date().toISOString()
+    confirmedAt: new Date().toISOString(),
+    eventId: "event-002"
+  }
+);
+
+assert.equal(unverified.success, false);
+assert.equal(
+  unverified.connection.state,
+  manager.STATES.FAILED
+);
+
+// 7. Create third connection
+manager.createConnection(
+  "test-connection-003",
+  "ast-spacemobile"
+);
+
+// 8. Accept confirmation with trusted verification evidence
+const confirmation = manager.confirmConnection(
+  "test-connection-003",
+  {
+    providerId: "ast-spacemobile",
+    connectionId: "test-connection-003",
+    status: "connected",
+    confirmationSource: "live_provider",
+    confirmedAt: new Date().toISOString(),
+    eventId: "event-003"
+  },
+  {
+    signatureVerified: true,
+    providerAccountVerified: true
   }
 );
 
 assert.equal(confirmation.success, true);
-assert.equal(confirmation.connection.state, manager.STATES.CONFIRMED);
-
-// 7. Start connection
 assert.equal(
-  manager.startConnecting("test-connection-002").state,
+  confirmation.connection.state,
+  manager.STATES.CONFIRMED
+);
+
+// 9. Start connection
+assert.equal(
+  manager.startConnecting("test-connection-003").state,
   manager.STATES.CONNECTING
 );
 
-// 8. Mark connected
+// 10. Mark connected
 assert.equal(
-  manager.markConnected("test-connection-002").state,
+  manager.markConnected("test-connection-003").state,
   manager.STATES.CONNECTED
 );
 
-// 9. Disconnect
+// 11. Disconnect
 assert.equal(
-  manager.disconnect("test-connection-002").state,
+  manager.disconnect("test-connection-003").state,
   manager.STATES.DISCONNECTED
 );
 
-// 10. Check recorded lifecycle events
-const events = eventLog.getConnectionEvents("test-connection-002");
+// 12. Verify lifecycle events
+const events = eventLog.getConnectionEvents(
+  "test-connection-003"
+);
 
 assert.deepEqual(
   events.map(event => event.eventType),
@@ -95,12 +138,13 @@ assert.deepEqual(
   ]
 );
 
-// 11. Check retrieval
+// 13. Verify retrieval
 assert.equal(
-  manager.getConnection("test-connection-002").state,
+  manager.getConnection("test-connection-003").state,
   manager.STATES.DISCONNECTED
 );
 
 assert.equal(manager.getConnection("unknown"), null);
 
-console.log("All 11 integrated connection checks passed.");
+console.log("All 13 integrated connection checks passed.");
+    
