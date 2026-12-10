@@ -1,8 +1,17 @@
 
 "use strict";
 
+/**
+ * NOVA CONNECT
+ * Provider Capability Evidence Registry
+ *
+ * Capability statuses describe evidence, not assumptions.
+ * "documented" does not mean Nova has access to the capability.
+ * No provider is currently confirmed for live Nova activation.
+ */
+
 const capabilities = {
-  "safaricom": {
+  safaricom: {
     providerId: "safaricom",
     providerName: "Safaricom",
     technology: "Mobile Network",
@@ -10,17 +19,17 @@ const capabilities = {
       kenyaCoverage: "unknown",
       wholesaleInternet: "unknown",
       compatiblePhoneList: "unknown",
-      publicIntegrationAPI: "unknown",
-      automaticActivation: "unknown",
-      subscriberProvisioning: "unknown",
-      usageTrackingAPI: "unknown",
-      commercialPartnership: "in_discussion",
+      publicIntegrationAPI: "unverified",
+      automaticActivation: "unverified",
+      subscriberProvisioning: "unverified",
+      usageTrackingAPI: "unverified",
+      commercialPartnership: "not_established",
       kenyaRegulatoryApproval: "needs_verification",
       wholesalePricing: "unknown"
     }
   },
 
-  "airtel": {
+  airtel: {
     providerId: "airtel",
     providerName: "Airtel",
     technology: "Mobile Network",
@@ -28,11 +37,11 @@ const capabilities = {
       kenyaCoverage: "unknown",
       wholesaleInternet: "unknown",
       compatiblePhoneList: "unknown",
-      publicIntegrationAPI: "unknown",
-      automaticActivation: "unknown",
-      subscriberProvisioning: "unknown",
-      usageTrackingAPI: "unknown",
-      commercialPartnership: "follow_up_required",
+      publicIntegrationAPI: "unverified",
+      automaticActivation: "unverified",
+      subscriberProvisioning: "unverified",
+      usageTrackingAPI: "unverified",
+      commercialPartnership: "not_established",
       kenyaRegulatoryApproval: "needs_verification",
       wholesalePricing: "unknown"
     }
@@ -64,13 +73,14 @@ const capabilities = {
       directToDevice: "documented",
       ordinaryPhoneConnection: "documented",
       kenyaCoverage: "unknown",
+      wholesaleInternet: "unknown",
       compatiblePhoneList: "unknown",
-      publicIntegrationAPI: "unknown",
-      automaticActivation: "unknown",
-      subscriberProvisioning: "unknown",
-      usageTrackingAPI: "unknown",
-      commercialPartnership: "needs_verification",
-      kenyaRegulatoryApproval: "unknown",
+      publicIntegrationAPI: "unverified",
+      automaticActivation: "unverified",
+      subscriberProvisioning: "unverified",
+      usageTrackingAPI: "unverified",
+      commercialPartnership: "not_established",
+      kenyaRegulatoryApproval: "needs_verification",
       wholesalePricing: "unknown"
     }
   },
@@ -83,13 +93,14 @@ const capabilities = {
       directToDevice: "documented",
       ordinaryPhoneConnection: "documented",
       kenyaCoverage: "unknown",
+      wholesaleInternet: "unknown",
       compatiblePhoneList: "unknown",
-      publicIntegrationAPI: "unknown",
-      automaticActivation: "unknown",
-      subscriberProvisioning: "unknown",
-      usageTrackingAPI: "unknown",
-      commercialPartnership: "needs_verification",
-      kenyaRegulatoryApproval: "unknown",
+      publicIntegrationAPI: "unverified",
+      automaticActivation: "unverified",
+      subscriberProvisioning: "unverified",
+      usageTrackingAPI: "unverified",
+      commercialPartnership: "not_established",
+      kenyaRegulatoryApproval: "needs_verification",
       wholesalePricing: "unknown"
     }
   }
@@ -106,7 +117,9 @@ function getAllCapabilities() {
 function getCapabilityStatus(providerId, capabilityName) {
   const provider = getCapabilities(providerId);
 
-  if (!provider) return null;
+  if (!provider) {
+    return null;
+  }
 
   return provider.capabilities[capabilityName] || null;
 }
@@ -116,4 +129,4 @@ module.exports = {
   getAllCapabilities,
   getCapabilityStatus
 };
-      
+        
