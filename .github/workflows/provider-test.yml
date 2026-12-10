@@ -33,13 +33,7 @@ jobs:
           for test_file in test-*.js; do
             [ -f "$test_file" ] || continue
 
-            case "$test_file" in
-              test-wiiline-client.js|test-wiiline-webhook.js|test-wiiline-event-processor.js)
-                echo "Skipping obsolete Wiiline test: $test_file"
-                continue
-                ;;
-            esac
-
+          
             echo "-----------------------------------"
             echo "Running $test_file"
             echo "-----------------------------------"
