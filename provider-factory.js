@@ -21,7 +21,7 @@ function createProvider(providerId) {
   const supportedTypes = [
     "mobile_operator",
     "satellite_d2d",
-    "mvna_esim"
+    "connectivity_provider"
   ];
 
   if (!supportedTypes.includes(providerInfo.providerType)) {
@@ -67,7 +67,8 @@ function createProvider(providerId) {
           status: "credentials_required",
           authenticationVerified: false,
           connectionVerified: false,
-          liveAccessVerified: false
+          liveAccessVerified: false,
+          activationAllowed: false
         }
       : null
   };
@@ -87,4 +88,4 @@ module.exports = {
   createProvider,
   getSupportedProviders
 };
-    
+  
