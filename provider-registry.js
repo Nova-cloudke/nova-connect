@@ -45,14 +45,15 @@ const providers = [
   {
     id: "1global",
     name: "1GLOBAL",
-    role: "primary_esim_partner_candidate",
-    providerType: "mvna_esim",
-    technology: "eSIM",
-    networkType: "Mobile Virtual Network",
+    role: "primary_connectivity_candidate",
+    providerType: "connectivity_provider",
+    technology: "Internet Connectivity",
+    networkType: "unverified",
     integration: {
       apiAvailable: "unverified",
       activationMethod: "unconfirmed",
-      authentication: "unconfirmed"
+      authentication: "unconfirmed",
+      directInternetActivation: "unverified"
     },
     coverage: { kenya: "not_assessed" },
     partnership: "not_established",
