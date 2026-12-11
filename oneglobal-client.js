@@ -3,12 +3,12 @@
 
 /**
  * NOVA CONNECT
- * 1GLOBAL Connect API Client
+ * 1GLOBAL API transport
  *
- * Server-to-server integration.
- * Requires partner-issued credentials and environment URLs.
+ * Keeps authentication and generic API communication.
+ * Removes account, subscriber, eSIM, provisioning and top-up workflows.
  *
- * No credentials or provider access are assumed.
+ * This is NOT a verified live internet activation integration.
  */
 
 const crypto = require("crypto");
@@ -58,12 +58,9 @@ function validateConfiguration() {
     );
   }
 
-  if (
-    !status.apiUrlConfigured ||
-    !status.authUrlConfigured
-  ) {
+  if (!status.apiUrlConfigured || !status.authUrlConfigured) {
     throw new OneGlobalError(
-      "Configure the 1GLOBAL API and authentication URLs supplied for your partner environment.",
+      "1GLOBAL API and authentication URLs are required.",
       ERROR_CODES.CONFIGURATION_MISSING
     );
   }
@@ -105,10 +102,7 @@ function createOneGlobalClient() {
   async function authenticate() {
     validateConfiguration();
 
-    if (
-      accessToken &&
-      Date.now() < tokenExpiresAt - 60000
-    ) {
+    if (accessToken && Date.now() < tokenExpiresAt - 60000) {
       return {
         success: true,
         authenticated: true,
@@ -156,8 +150,7 @@ function createOneGlobalClient() {
     accessToken = data.access_token;
 
     tokenExpiresAt =
-      Date.now() +
-      (Number(data.expires_in) || 300) * 1000;
+      Date.now() + (Number(data.expires_in) || 300) * 1000;
 
     return {
       success: true,
@@ -167,11 +160,20 @@ function createOneGlobalClient() {
   }
 
   async function request(path, options = {}) {
+    if (
+      typeof path !== "string" ||
+      !path.startsWith("/") ||
+      path.startsWith("//") ||
+      path.includes("..")
+    ) {
+      throw new Error("A valid relative API path is required.");
+    }
+
     await authenticate();
 
     const headers = {
       Authorization: `Bearer ${accessToken}`,
-      Accept: "application/hal+json,application/problem+json",
+      Accept: "application/json",
       "Correlation-Id":
         options.correlationId || crypto.randomUUID(),
       ...options.headers
@@ -182,24 +184,19 @@ function createOneGlobalClient() {
     }
 
     if (options.idempotencyKey) {
-      headers["Idempotency-Key"] =
-        options.idempotencyKey;
+      headers["Idempotency-Key"] = options.idempotencyKey;
     }
 
-    const response = await fetch(
-      `${getBaseUrl()}${path}`,
-      {
-        method: options.method || "GET",
-        headers,
-        body:
-          options.body === undefined
-            ? undefined
-            : JSON.stringify(options.body)
-      }
-    );
+    const response = await fetch(`${getBaseUrl()}${path}`, {
+      method: options.method || "GET",
+      headers,
+      body:
+        options.body === undefined
+          ? undefined
+          : JSON.stringify(options.body)
+    });
 
     const responseText = await response.text();
-
     let data = {};
 
     if (responseText) {
@@ -225,165 +222,22 @@ function createOneGlobalClient() {
     return data;
   }
 
-  function requireIdempotencyKey(key) {
-    if (
-      typeof key !== "string" ||
-      !key.trim()
-    ) {
-      throw new Error(
-        "A unique idempotency key is required."
-      );
-    }
-  }
-
-  async function getProductOfferings() {
-    return request("/connect/product-offerings");
-  }
-
-  async function getProductOffering(offeringId) {
-    if (!offeringId) {
-      throw new Error("Product offering ID is required.");
-    }
-
-    return request(
-      `/connect/product-offerings/${encodeURIComponent(offeringId)}`
-    );
-  }
-
-  async function createAccount(payload, idempotencyKey) {
-    requireIdempotencyKey(idempotencyKey);
-
-    if (!payload || typeof payload !== "object") {
-      throw new Error("Account payload is required.");
-    }
-
-    return request("/connect/accounts", {
-      method: "POST",
-      body: payload,
-      idempotencyKey
-    });
-  }
-
-  async function createSubscriber(payload, idempotencyKey) {
-    requireIdempotencyKey(idempotencyKey);
-
-    if (
-      !payload ||
-      typeof payload !== "object" ||
-      !payload.account_id
-    ) {
-      throw new Error(
-        "Subscriber payload with account_id is required."
-      );
-    }
-
-    return request("/connect/subscribers", {
-      method: "POST",
-      body: payload,
-      idempotencyKey
-    });
-  }
-
-  async function createEsimOrder({
-    subscriberId,
-    productOfferingId,
-    purchaseLocation,
-    idempotencyKey
-  } = {}) {
-    requireIdempotencyKey(idempotencyKey);
-
-    if (
-      !subscriberId ||
-      !productOfferingId ||
-      !purchaseLocation
-    ) {
-      throw new Error(
-        "Subscriber, product offering and purchase location are required."
-      );
-    }
-
-    return request("/connect/orders", {
-      method: "POST",
-      idempotencyKey,
-      body: {
-        type: "activate_subscription",
-        subscriber_id: subscriberId,
-        purchase_location: purchaseLocation,
-        sim_profile: {
-          sim_type: "esim"
-        },
-        products: {
-          plan: {
-            product_offering_id: productOfferingId
-          }
-        }
-      }
-    });
-  }
-
-  async function getOrder(orderId) {
-    if (!orderId) {
-      throw new Error("Order ID is required.");
-    }
-
-    return request(
-      `/connect/orders/${encodeURIComponent(orderId)}`
-    );
-  }
-
-async function createTopupOrder({
-  subscriberId,
-  productOfferingId,
-  productType = "addon",
-  idempotencyKey
-} = {}) {
-  requireIdempotencyKey(idempotencyKey);
-
-  if (!subscriberId || !productOfferingId) {
-    throw new Error(
-      "Existing subscriber and product offering are required."
-    );
-  }
-
-  if (!["plan", "addon"].includes(productType)) {
-    throw new Error("Invalid product type.");
-  }
-
-  const product = {
-    product_offering_id: productOfferingId
-  };
-
-  const products = productType === "plan"
-    ? { plan: product }
-    : { addons: [product] };
-
-  return request("/connect/orders", {
-    method: "POST",
-    idempotencyKey,
-    body: {
-      type: "topup_subscription",
-      subscriber_id: subscriberId,
-      products
-    }
-  });
-            }
-      
-  
   function getReadiness() {
     const status = credentialsStatus();
 
     return {
       providerId: PROVIDER_ID,
-      mode: "documented_api_client",
+      mode: "generic_api_transport",
       credentialsPresent: status.credentialsPresent,
       apiUrlConfigured: status.apiUrlConfigured,
       authUrlConfigured: status.authUrlConfigured,
       authenticationVerified: Boolean(
         accessToken && Date.now() < tokenExpiresAt
       ),
-      provisioningVerified: false,
-      kenyaCoverageVerified: false,
-      providerPartnershipVerified: false,
+      eSIMWorkflowEnabled: false,
+      subscriberCreationEnabled: false,
+      eSIMProvisioningEnabled: false,
+      directInternetActivationVerified: false,
       customerConnectivityVerified: false,
       activationAllowed: false
     };
@@ -391,15 +245,10 @@ async function createTopupOrder({
 
   return {
     providerId: PROVIDER_ID,
-    mode: "documented_api_client",
+    mode: "generic_api_transport",
     credentialsStatus,
     authenticate,
-    getProductOfferings,
-    getProductOffering,
-    createAccount,
-    createSubscriber,
-    createEsimOrder,
-    getOrder,
+    request,
     getReadiness
   };
 }
@@ -410,4 +259,4 @@ module.exports = {
   OneGlobalError,
   ERROR_CODES
 };
-      
+        
