@@ -331,6 +331,44 @@ function createOneGlobalClient() {
     );
   }
 
+async function createTopupOrder({
+  subscriberId,
+  productOfferingId,
+  productType = "addon",
+  idempotencyKey
+} = {}) {
+  requireIdempotencyKey(idempotencyKey);
+
+  if (!subscriberId || !productOfferingId) {
+    throw new Error(
+      "Existing subscriber and product offering are required."
+    );
+  }
+
+  if (!["plan", "addon"].includes(productType)) {
+    throw new Error("Invalid product type.");
+  }
+
+  const product = {
+    product_offering_id: productOfferingId
+  };
+
+  const products = productType === "plan"
+    ? { plan: product }
+    : { addons: [product] };
+
+  return request("/connect/orders", {
+    method: "POST",
+    idempotencyKey,
+    body: {
+      type: "topup_subscription",
+      subscriber_id: subscriberId,
+      products
+    }
+  });
+            }
+      
+  
   function getReadiness() {
     const status = credentialsStatus();
 
