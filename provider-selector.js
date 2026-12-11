@@ -31,11 +31,8 @@ function evaluateProvider(providerId) {
 
   const simulatedMode = adapter.MODE === "simulation";
 
-  // This selector cannot verify a real provisioning transaction.
   const liveProvisioningVerified = false;
   const customerConnectionConfirmed = false;
-
-  // Never authorize activation without independently verified evidence.
   const liveActivationAllowed = false;
 
   const activationBlockers = [];
@@ -79,7 +76,6 @@ function evaluateProvider(providerId) {
     technicalRequirementsVerified,
     integrationReviewEligible,
 
-    // Backward-compatible alias: review eligibility only.
     integrationReady: integrationReviewEligible,
 
     liveProvisioningVerified,
@@ -114,7 +110,6 @@ function selectProvider(assessment) {
 
   const provider = evaluateProvider(assessment.providerId);
 
-  // Selection is for integration review, never live activation.
   return provider && provider.integrationReviewEligible
     ? provider
     : null;
@@ -124,7 +119,7 @@ function getB2BProviders() {
   return compareProviders().filter(
     provider =>
       provider.providerType === "mobile_operator" ||
-      provider.providerType === "mvna_esim"
+      provider.providerType === "connectivity_provider"
   );
 }
 
@@ -135,4 +130,4 @@ module.exports = {
   selectProvider,
   getB2BProviders
 };
-  
+                        
